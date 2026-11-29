@@ -193,7 +193,11 @@ async function scan(options = {}) {
             )
             const appId = content.match(/"appid"\s+"([^"]+)"/)
 
-            if (!name || !installDirectory || !appId) {
+            if (!name || !installDirectory || !appId ||
+                !/^[1-9]\d{0,9}$/.test(appId[1]) ||
+                manifest !== 'appmanifest_' + appId[1] + '.acf' ||
+                /[\\/:]/.test(installDirectory[1]) ||
+                ['.', '..'].includes(installDirectory[1])) {
                 continue
             }
 

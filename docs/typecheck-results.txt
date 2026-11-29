@@ -1,0 +1,1 @@
+TypeScript and Electron JavaScript syntax checks passed (global TypeScript 5.8.3, Node 22.16.0).

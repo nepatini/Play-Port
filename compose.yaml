@@ -1,0 +1,18 @@
+services:
+  playport:
+    build: .
+    ports:
+      - "127.0.0.1:${PORT:-3000}:3000"
+    environment:
+      PORT: 3000
+      DB_PATH: /app/data/playport.db
+      TOKEN_SECRET: ${TOKEN_SECRET:?Set TOKEN_SECRET in .env}
+      SEED_DEMO: ${SEED_DEMO:-false}
+      ADMIN1_PASSWORD: ${ADMIN1_PASSWORD:-}
+      USER1_PASSWORD: ${USER1_PASSWORD:-}
+      ADMIN2_PASSWORD: ${ADMIN2_PASSWORD:-}
+      USER2_PASSWORD: ${USER2_PASSWORD:-}
+    volumes:
+      - playport_data:/app/data
+volumes:
+  playport_data:

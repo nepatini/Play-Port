@@ -1,0 +1,11 @@
+
+> playport@0.0.0 benchmark
+> node server/benchmark.cjs
+
+(node:866) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+Node v22.16.0; linux x64; AMD EPYC 9V74 80-Core Processor
+Local HTTP GET + JSON parse; 1 warm-up, 10 measured requests per size; target max < 1000 ms.
+100 games: mean 2.85 ms; max 6.84 ms; PASS
+300 games: mean 1.57 ms; max 2.26 ms; PASS
+500 games: mean 1.27 ms; max 1.76 ms; PASS

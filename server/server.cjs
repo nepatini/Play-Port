@@ -7,8 +7,8 @@ const { seedDatabase } = require('./seed.cjs')
 function startServer() {
     const environment = process.env
 
-    if (!environment.TOKEN_SECRET) {
-        throw new Error('TOKEN_SECRET must be set before starting the API')
+    if (!environment.TOKEN_SECRET || environment.TOKEN_SECRET.trim().length < 32) {
+        throw new Error('TOKEN_SECRET must contain at least 32 characters')
     }
 
     const databasePath = environment.DB_PATH ||
@@ -19,14 +19,19 @@ function startServer() {
         { validateLocalPath: false }
     )
 
-    if (environment.SEED_DEMO === 'true') {
-        seedDatabase(database, environment)
+    try {
+        if (environment.SEED_DEMO === 'true') {
+            seedDatabase(database, environment)
+        }
+    } catch (error) {
+        database.close()
+        throw error
     }
 
     const app = createApp(database)
-    const port = environment.PORT || 3000
+    const port = Number(environment.PORT || 3000)
     const server = app.listen(port, () => {
-        console.log(`Server running on port ${port}`)
+        console.log(`Server running on port ${server.address().port}`)
     })
 
     server.on('close', () => database.close())

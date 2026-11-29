@@ -5,9 +5,10 @@ const path = require('node:path')
 const { test } = require('node:test')
 const { createDatabase } = require('../../electron/database.cjs')
 const { createApp } = require('../app.cjs')
-const { hashPassword } = require('../auth.cjs')
+const { hashPassword, verifyToken } = require('../auth.cjs')
+const jwt = require('jsonwebtoken')
 
-process.env.TOKEN_SECRET = 'playport-test-only-secret'
+process.env.TOKEN_SECRET = 'playport-test-only-secret-at-least-32'
 
 async function withServer(run) {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'playport-api-test-'))
@@ -19,9 +20,11 @@ async function withServer(run) {
     db.seedClient(1, 'Client One')
     db.seedClient(2, 'Client Two')
     db.seedClient(3, 'Client Three')
-    db.seedUser('user1', hashPassword('UserOne-test'), 1)
-    db.seedUser('user2', hashPassword('UserTwo-test'), 2)
-    db.seedUser('user3', hashPassword('UserThree-test'), 3)
+    db.seedUser('user1', hashPassword('UserOne-test'), 'member', 1)
+    db.seedUser('user2', hashPassword('UserTwo-test'), 'member', 2)
+    db.seedUser('admin1', hashPassword('AdminOne-test'), 'owner', 1)
+    db.seedUser('admin2', hashPassword('AdminTwo-test'), 'owner', 2)
+    db.seedUser('user3', hashPassword('UserThree-test'), 'member', 3)
 
     const server = createApp(db).listen(0)
     await new Promise(resolve => server.once('listening', resolve))
@@ -70,7 +73,7 @@ async function listen(db) {
     }
 }
 
-test('Login issues role-free tenant-scoped tokens and rejects invalid credentials', async () => {
+test('Login issues owner/member tenant-scoped tokens and rejects invalid credentials', async () => {
     await withServer(async baseUrl => {
         const { response, body } = await login(
             baseUrl,
@@ -81,7 +84,21 @@ test('Login issues role-free tenant-scoped tokens and rejects invalid credential
         assert.equal(response.status, 200)
         assert.equal(body.clientId, 1)
         assert.ok(body.token)
-        assert.equal(Object.hasOwn(body, 'role'), false)
+        assert.equal(body.role, 'member')
+        const claims = verifyToken(body.token)
+        assert.equal(claims.role, 'member')
+        assert.equal(claims.clientId, 1)
+
+        const expiredToken = jwt.sign({
+            userId: claims.userId,
+            clientId: claims.clientId,
+            role: claims.role
+        }, process.env.TOKEN_SECRET, { expiresIn: -1 })
+        const expired = await fetch(`${baseUrl}/api/games`, {
+            headers: authHeaders(expiredToken)
+        })
+        assert.equal(expired.status, 401)
+
 
         const invalidLogin = await login(
             baseUrl,
@@ -102,6 +119,11 @@ test('Login issues role-free tenant-scoped tokens and rejects invalid credential
             headers: authHeaders(body.token)
         })
         assert.equal(removedAdminEndpoint.status, 404)
+
+        const owner = (await login(baseUrl, 'admin1', 'AdminOne-test')).body
+        assert.equal(owner.role, 'owner')
+        const ownerClaims = verifyToken(owner.token)
+        assert.equal(ownerClaims.role, 'owner')
     })
 })
 
@@ -141,7 +163,7 @@ test('Game reads and writes always use the authenticated client', async () => {
     })
 })
 
-test('All users can update settings only for their own tenant', async () => {
+test('Only owners can update settings for their own tenant', async () => {
     await withServer(async baseUrl => {
         const userOne = (await login(
             baseUrl,
@@ -159,9 +181,17 @@ test('All users can update settings only for their own tenant', async () => {
         })
         assert.deepEqual(await userSettings.json(), { maxGames: 1000 })
 
-        const updatedSettings = await fetch(`${baseUrl}/api/settings`, {
+        const denied = await fetch(`${baseUrl}/api/settings`, {
             method: 'PUT',
             headers: authHeaders(userOne),
+            body: JSON.stringify({ maxGames: 7 })
+        })
+        assert.equal(denied.status, 403)
+
+        const ownerOne = (await login(baseUrl, 'admin1', 'AdminOne-test')).body.token
+        const updatedSettings = await fetch(`${baseUrl}/api/settings`, {
+            method: 'PUT',
+            headers: authHeaders(ownerOne),
             body: JSON.stringify({ maxGames: 2, clientId: 2 })
         })
         assert.equal(updatedSettings.status, 200)
@@ -174,31 +204,29 @@ test('All users can update settings only for their own tenant', async () => {
 
         const invalidSettings = await fetch(`${baseUrl}/api/settings`, {
             method: 'PUT',
-            headers: authHeaders(userOne),
+            headers: authHeaders(ownerOne),
             body: JSON.stringify({ maxGames: 0 })
         })
         assert.equal(invalidSettings.status, 400)
     })
 })
 
-test('Game limits, duplicate handling, and user deletion remain tenant-scoped', async () => {
+test('Members and owners can delete games only from their own tenant', async () => {
     await withServer(async baseUrl => {
         const userOne = (await login(
             baseUrl,
             'user1',
             'UserOne-test'
         )).body.token
-        const userTwo = (await login(
-            baseUrl,
-            'user2',
-            'UserTwo-test'
-        )).body.token
+        const ownerOne = (await login(baseUrl, 'admin1', 'AdminOne-test')).body.token
+        const ownerTwo = (await login(baseUrl, 'admin2', 'AdminTwo-test')).body.token
 
-        await fetch(`${baseUrl}/api/settings`, {
+        const limit = await fetch(`${baseUrl}/api/settings`, {
             method: 'PUT',
-            headers: authHeaders(userOne),
+            headers: authHeaders(ownerOne),
             body: JSON.stringify({ maxGames: 1 })
         })
+        assert.equal(limit.status, 200)
 
         const firstGame = await fetch(`${baseUrl}/api/games`, {
             method: 'POST',
@@ -230,17 +258,37 @@ test('Game limits, duplicate handling, and user deletion remain tenant-scoped', 
         })
         assert.equal(limitedGame.status, 409)
 
+        const crossTenantRead = await fetch(`${baseUrl}/api/games/1`, {
+            headers: authHeaders(ownerTwo)
+        })
+        assert.equal(crossTenantRead.status, 404)
         const crossTenantDelete = await fetch(`${baseUrl}/api/games/1`, {
             method: 'DELETE',
-            headers: authHeaders(userTwo)
+            headers: authHeaders(ownerTwo)
         })
         assert.equal(crossTenantDelete.status, 404)
 
-        const userDelete = await fetch(`${baseUrl}/api/games/1`, {
+        const memberDelete = await fetch(`${baseUrl}/api/games/1`, {
             method: 'DELETE',
             headers: authHeaders(userOne)
         })
-        assert.equal(userDelete.status, 200)
+        assert.equal(memberDelete.status, 200)
+
+        const replacementGame = await fetch(`${baseUrl}/api/games`, {
+            method: 'POST',
+            headers: authHeaders(userOne),
+            body: JSON.stringify({
+                name: 'Replacement Game',
+                gamePath: 'D:\\Remote Games\\Replacement.exe'
+            })
+        })
+        assert.equal(replacementGame.status, 201)
+
+        const ownerDelete = await fetch(`${baseUrl}/api/games/2`, {
+            method: 'DELETE',
+            headers: authHeaders(ownerOne)
+        })
+        assert.equal(ownerDelete.status, 200)
     })
 })
 
@@ -271,7 +319,7 @@ test('A valid JWT remains usable after the API server restarts', async () => {
         { validateLocalPath: false }
     )
     db.seedClient(1, 'Client One')
-    db.seedUser('user1', hashPassword('UserOne-test'), 1)
+    db.seedUser('user1', hashPassword('UserOne-test'), 'member', 1)
 
     let server
 

@@ -1,17 +1,19 @@
 interface SettingsPanelProps {
     clientName: string
     username: string
+    role: string
     gameCount: number
     maxGames: number | null
     loading: boolean
     saving: boolean
-    onMaxGamesChange: (maxGames: number | null) => void
-    onSave: () => void
+    onMaxGamesChange?: (maxGames: number | null) => void
+    onSave?: () => void
 }
 
 function SettingsPanel({
     clientName,
     username,
+    role,
     gameCount,
     maxGames,
     loading,
@@ -34,14 +36,20 @@ function SettingsPanel({
                     <strong>{username}</strong>
                 </div>
                 <div className="settings-row">
+                    <span>Role</span>
+                    <strong>{role}</strong>
+                </div>
+                <div className="settings-row">
                     <span>Library size</span>
                     <strong>{gameCount}</strong>
                 </div>
                 <div className="settings-row settings-limit">
-                    <label htmlFor="max-games">Maximum games</label>
+                    {onMaxGamesChange
+                        ? <label htmlFor="max-games">Maximum games</label>
+                        : <span>Maximum games</span>}
                     {loading ? (
                         <span className="muted">Loading…</span>
-                    ) : (
+                    ) : onMaxGamesChange ? (
                         <input
                             id="max-games"
                             type="number"
@@ -54,15 +62,15 @@ function SettingsPanel({
                                 onMaxGamesChange(Number.isNaN(value) ? null : value)
                             }}
                         />
-                    )}
+                    ) : <strong>{maxGames ?? '?'}</strong>}
                 </div>
-                <button
+                {onSave && <button
                     className="button-primary"
                     disabled={loading || saving || maxGames === null || maxGames < 1}
                     onClick={onSave}
                 >
                     {saving ? 'Saving…' : 'Save'}
-                </button>
+                </button>}
             </div>
         </section>
     )

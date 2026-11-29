@@ -21,12 +21,12 @@ export function isAlreadyAdded(games: Game[], candidate: ScannedGame) {
             isKnownPlatform(candidate.platform) &&
             game.platform?.toLowerCase() !== candidate.platform.toLowerCase()
 
-        if (differentKnownPlatforms) {
-            return false
-        }
-
         if (normalizePath(game.gamePath) === normalizePath(candidate.gamePath)) {
             return true
+        }
+
+        if (differentKnownPlatforms) {
+            return false
         }
 
         if (sameKnownPlatform && game.appId && candidate.appId) {
@@ -51,17 +51,14 @@ export function needsMetadataRefresh(existing: Game, candidate: ScannedGame) {
     }
 
     if (existingPlatform !== candidatePlatform) {
-        return false
+        return normalizePath(existing.gamePath) === normalizePath(candidate.gamePath)
     }
 
     const sameAppId = Boolean(existing.appId && candidate.appId) &&
         existing.appId?.toLowerCase() === candidate.appId?.toLowerCase()
     const samePath = normalizePath(existing.gamePath) ===
         normalizePath(candidate.gamePath)
-    const conflictingAppIds = Boolean(existing.appId && candidate.appId) &&
-        !sameAppId
-
-    if ((!samePath && !sameAppId) || conflictingAppIds) {
+    if (!samePath && !sameAppId) {
         return false
     }
 
@@ -72,7 +69,8 @@ export function needsMetadataRefresh(existing: Game, candidate: ScannedGame) {
 }
 
 export function getExistingGame(games: Game[], candidate: ScannedGame) {
-    return games.find(game => isAlreadyAdded([game], candidate))
+    return games.find(game => game.platform?.toLowerCase() === candidate.platform.toLowerCase() &&
+        isAlreadyAdded([game], candidate)) || games.find(game => isAlreadyAdded([game], candidate))
 }
 
 export function getScannedGameKey(game: ScannedGame) {

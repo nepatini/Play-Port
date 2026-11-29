@@ -1,6 +1,7 @@
 const routes = Object.freeze({
     login: ['POST', '/api/login'],
     getGames: ['GET', '/api/games'],
+    getGame: ['GET', '/api/games'],
     addGame: ['POST', '/api/games'],
     deleteGame: ['DELETE', '/api/games'],
     getSettings: ['GET', '/api/settings'],
@@ -14,7 +15,7 @@ async function requestApi(operation, { token, body, gameId } = {}) {
 
     const [method, route] = routes[operation]
     let pathname = route
-    if (operation === 'deleteGame') {
+    if (operation === 'deleteGame' || operation === 'getGame') {
         if (!Number.isSafeInteger(gameId) || gameId <= 0) {
             return { status: 400, data: { message: 'Invalid game ID' } }
         }

@@ -1,37 +1,36 @@
 const { hashPassword } = require('./auth.cjs')
 
+const demoUsers = [
+    { username: 'admin1', clientId: 1, role: 'owner', passwordKey: 'ADMIN1_PASSWORD' },
+    { username: 'user1', clientId: 1, role: 'member', passwordKey: 'USER1_PASSWORD' },
+    { username: 'admin2', clientId: 2, role: 'owner', passwordKey: 'ADMIN2_PASSWORD' },
+    { username: 'user2', clientId: 2, role: 'member', passwordKey: 'USER2_PASSWORD' }
+]
+
 function seedDatabase(db, environment = process.env) {
-    const users = [
-        { username: 'user1', passwordKey: 'USER1_PASSWORD', clientId: 1 },
-        { username: 'user2', passwordKey: 'USER2_PASSWORD', clientId: 2 },
-        { username: 'user3', passwordKey: 'USER3_PASSWORD', clientId: 3 }
-    ]
-    const missingPasswords = users
-        .filter(({ passwordKey }) =>
-            typeof environment[passwordKey] !== 'string' ||
-            environment[passwordKey].length === 0
-        )
-        .map(({ passwordKey }) => passwordKey)
-
-    if (missingPasswords.length > 0) {
-        throw new Error(
-            `Missing required password environment variables: ${missingPasswords.join(', ')}`
-        )
+    const accounts = demoUsers.map(user => ({ ...user, existing: db.getUser(user.username) }))
+    const conflict = accounts.find(user => user.existing && user.existing.clientId !== user.clientId)
+    if (conflict) {
+        throw new Error('Demo account belongs to another client: ' + conflict.username)
     }
 
-    for (const user of users) {
-        db.seedClient(user.clientId, `Client ${user.clientId}`)
+    const newUsers = accounts.filter(user => !user.existing)
+    const missing = newUsers
+        .map(user => user.passwordKey)
+        .filter(key => typeof environment[key] !== 'string' || !environment[key].trim())
+
+    if (missing.length > 0) {
+        throw new Error('Missing required password environment variables: ' + missing.join(', '))
     }
 
-    db.deleteUser('admin1')
-    db.deleteUser('admin2')
-
-    for (const user of users) {
-        db.seedUser(
-            user.username,
-            hashPassword(environment[user.passwordKey]),
-            user.clientId
-        )
+    db.seedClient(1, 'Client 1')
+    db.seedClient(2, 'Client 2')
+    for (const { username, clientId, role, passwordKey, existing } of accounts) {
+        if (!existing) {
+            db.seedUser(username, hashPassword(environment[passwordKey]), role, clientId)
+        } else if (existing.role !== role) {
+            db.updateUserRole(username, clientId, role)
+        }
     }
 }
 

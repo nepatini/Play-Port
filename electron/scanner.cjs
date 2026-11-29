@@ -91,7 +91,8 @@ async function scanGames(mode = 'quick', options = {}) {
     }
 
     if (mode === 'quick') {
-        return quickResults
+        const verifiedLibraries = options.verifiedLibraries || []
+        return mergeGames(quickResults, ...await scanPlatformLibraries(verifiedLibraries, signal))
     }
 
     const configuredLibraries = await getConfiguredLibraries(signal)
@@ -99,8 +100,13 @@ async function scanGames(mode = 'quick', options = {}) {
         { name: 'Folder scanner', module: folderScanner },
         [{ signal, configuredLibraries }]
     )
-    const libraryResults = await Promise.all(platformScanners.map(scanner => {
-        const libraryFolders = detectedLibraries
+    options.onLibraries?.(detectedLibraries)
+    return mergeGames(quickResults, ...await scanPlatformLibraries(detectedLibraries, signal))
+}
+
+function scanPlatformLibraries(libraries, signal) {
+    return Promise.all(platformScanners.map(scanner => {
+        const libraryFolders = libraries
             .filter(library => library.platform === scanner.name)
             .map(library => library.path)
 
@@ -113,8 +119,6 @@ async function scanGames(mode = 'quick', options = {}) {
             signal
         }])
     }))
-
-    return mergeGames(quickResults, ...libraryResults)
 }
 
 module.exports = {

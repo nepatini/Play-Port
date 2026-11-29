@@ -71,7 +71,7 @@ function createGameStore(db, options, getClient) {
         ).get(gameId, clientId) || null
     }
 
-    function refreshDuplicate(duplicate, candidate, clientId) {
+    function refreshDuplicate(duplicate, candidate, clientId, refreshPlatform) {
         const samePath = normalizeGamePath(duplicate.gamePath) ===
             normalizeGamePath(candidate.gamePath)
         const existingPlatform = duplicate.platform?.toLowerCase() || ''
@@ -84,13 +84,26 @@ function createGameStore(db, options, getClient) {
             duplicate.appId &&
             candidate.appId &&
             duplicate.appId.toLowerCase() !== candidate.appId.toLowerCase()
+        const correctPlatform = refreshPlatform && samePath
         const canRefreshMetadata = hasKnownPlatform(candidatePlatform) &&
-            (!hasKnownPlatform(existingPlatform) ||
-                existingPlatform === candidatePlatform) &&
-            !conflictingAppIds
+            (correctPlatform || ((!hasKnownPlatform(existingPlatform) ||
+                existingPlatform === candidatePlatform) && !conflictingAppIds))
 
         if (!samePath && !samePlatformId) {
             return
+        }
+
+        const appId = canRefreshMetadata
+            ? candidate.appId || (existingPlatform === candidatePlatform ? duplicate.appId : null)
+            : duplicate.appId
+        const platform = canRefreshMetadata ? candidate.platform : duplicate.platform
+        const launchTarget = canRefreshMetadata ? candidate.launchTarget : duplicate.launchTarget
+        const launchType = canRefreshMetadata ? candidate.launchType : duplicate.launchType
+        const changed = duplicate.name !== candidate.name || !samePath ||
+            duplicate.platform !== platform || duplicate.appId !== appId ||
+            duplicate.launchTarget !== launchTarget || duplicate.launchType !== launchType
+        if (!changed) {
+            return false
         }
 
         db.prepare(`
@@ -101,16 +114,17 @@ function createGameStore(db, options, getClient) {
         `).run(
             candidate.name,
             candidate.gamePath,
-            canRefreshMetadata ? candidate.platform : duplicate.platform,
-            canRefreshMetadata ? candidate.appId || duplicate.appId : duplicate.appId,
-            canRefreshMetadata ? candidate.launchTarget : duplicate.launchTarget,
-            canRefreshMetadata ? candidate.launchType : duplicate.launchType,
+            platform,
+            appId,
+            launchTarget,
+            launchType,
             duplicate.id,
             clientId
         )
+        return true
     }
 
-    function addGame(name, gamePath, clientId, metadata = {}) {
+    const addGameTransaction = db.transaction((name, gamePath, clientId, metadata, refreshPlatform) => {
         if (
             typeof name !== 'string' ||
             typeof gamePath !== 'string' ||
@@ -158,13 +172,13 @@ function createGameStore(db, options, getClient) {
             ...launchMetadata
         }
         const games = getGames(clientId)
-        const duplicate = games.find(game =>
-            isDuplicateGame(game, candidate)
-        )
+        const duplicate = games.find(game => isDuplicateGame(game, candidate)) ||
+            (refreshPlatform && hasKnownPlatform(candidate.platform.toLowerCase()) &&
+                games.find(game => normalizeGamePath(game.gamePath) === normalizeGamePath(candidate.gamePath)))
 
         if (duplicate) {
-            refreshDuplicate(duplicate, candidate, clientId)
-            return 'duplicate'
+            const changed = refreshDuplicate(duplicate, candidate, clientId, refreshPlatform)
+            return refreshPlatform && changed ? 'refreshed' : 'duplicate'
         }
 
         const client = getClient(clientId)
@@ -188,6 +202,10 @@ function createGameStore(db, options, getClient) {
         )
 
         return 'success'
+    })
+
+    function addGame(name, gamePath, clientId, metadata = {}, refreshPlatform = false) {
+        return addGameTransaction.immediate(name, gamePath, clientId, metadata, refreshPlatform)
     }
 
     function deleteGame(gameId, clientId) {

@@ -18,6 +18,7 @@ export interface ApiResponse {
 export interface Session {
     token: string
     username: string
+    role: 'owner' | 'member'
     clientId: number
 }
 
@@ -30,7 +31,8 @@ interface Settings {
     maxGames: number
 }
 
-export type LaunchResult = 'success' | 'invalid' | 'launcher-not-found' | 'error'
+export type LaunchResult = 'requested' | 'process-started' | 'launcher-opened' |
+    'approval-required' | 'not-installed' | 'files-missing' | 'invalid' | 'launcher-not-found' | 'error'
 
 export class ApiError extends Error {
     readonly status: number
@@ -78,7 +80,7 @@ async function request<T>(operation: ApiOperation, options?: ApiOptions, auth?: 
 export async function login(username: string, password: string) {
     const session = await request<Session>('login', { body: { username, password } })
     if (typeof session.token !== 'string' || !session.token || typeof session.username !== 'string' ||
-        !Number.isSafeInteger(session.clientId)) {
+        !Number.isSafeInteger(session.clientId) || !['owner', 'member'].includes(session.role)) {
         throw new Error('Unexpected login response.')
     }
     return session
@@ -92,8 +94,8 @@ export async function getGames(auth: Auth) {
     return games
 }
 
-export function addGame(auth: Auth, game: Pick<Game, 'name' | 'gamePath'> & GameMetadata) {
-    return request('addGame', { body: game }, auth)
+export function addGame(auth: Auth, game: Pick<Game, 'name' | 'gamePath'> & GameMetadata, refreshPlatform = false) {
+    return request('addGame', { body: { ...game, refreshPlatform } }, auth)
 }
 
 export function deleteGame(auth: Auth, gameId: number) {

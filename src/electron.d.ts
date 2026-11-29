@@ -6,6 +6,8 @@ declare global {
         electronAPI: {
             requestApi: (operation: ApiOperation, options: ApiOptions) => Promise<ApiResponse>
 
+            chooseExecutable: () => Promise<string | null>
+
             scanGames: (
                 mode?: ScanMode,
                 scanId?: string

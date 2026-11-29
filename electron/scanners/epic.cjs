@@ -31,7 +31,16 @@ async function scanManifest(manifestPath, file) {
         return null
     }
 
-    const gamePath = path.join(data.InstallLocation, data.LaunchExecutable)
+    if (typeof data.InstallLocation !== 'string' || typeof data.LaunchExecutable !== 'string' ||
+        !path.isAbsolute(data.InstallLocation) || path.isAbsolute(data.LaunchExecutable)) {
+        return null
+    }
+
+    const gamePath = path.resolve(data.InstallLocation, data.LaunchExecutable)
+    const relative = path.relative(data.InstallLocation, gamePath)
+    if (!relative || relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
+        return null
+    }
 
     try {
         if (!(await fs.promises.stat(gamePath)).isFile()) {

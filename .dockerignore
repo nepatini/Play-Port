@@ -1,0 +1,13 @@
+**
+!package.json
+!package-lock.json
+!server/
+!server/**
+server/tests
+!electron/
+!electron/database.cjs
+!electron/gameUtils.cjs
+!electron/database/
+!electron/database/**
+!electron/launchers/
+!electron/launchers/protocols.cjs

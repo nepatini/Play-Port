@@ -4,6 +4,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     requestApi: (operation, options) =>
         ipcRenderer.invoke('requestApi', operation, options),
 
+    chooseExecutable: () => ipcRenderer.invoke('chooseExecutable'),
+
     scanGames: (mode, scanId) =>
         ipcRenderer.invoke('scanGames', mode, scanId),
 

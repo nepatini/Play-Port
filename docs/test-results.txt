@@ -1,0 +1,22 @@
+PlayPort refactor validation
+
+Baseline, before code changes in this refactor:
+- npm test: 41 passed, 0 failed
+- npm run build: passed (TypeScript and Vite)
+- npm run lint: passed with 2 existing App.tsx warnings
+- Server API tests: not included in the repository test command
+
+After refactor:
+- npm test: 49 passed, 0 failed
+- npm run build: passed (TypeScript and Vite)
+- npm run lint: passed with no warnings
+
+The added server tests cover login/JWT checks, tenant-scoped reads and writes,
+admin permissions, settings limits, game duplicates/limits, stateless access
+after a server restart, startup configuration, and environment-based demo
+account seeding. The
+Electron suite continues to cover scanning, cancellation, launch selection,
+database migration, and duplicate handling.
+
+Docker image build and interactive Windows/Electron behavior were not run in
+this validation.

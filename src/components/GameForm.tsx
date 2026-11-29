@@ -3,7 +3,7 @@ interface GameFormProps {
     gamePath: string
     busy: boolean
     onNameChange: (name: string) => void
-    onGamePathChange: (gamePath: string) => void
+    onChooseExecutable: () => void
     onAddGame: () => void
     onCancel: () => void
 }
@@ -13,7 +13,7 @@ function GameForm({
     gamePath,
     busy,
     onNameChange,
-    onGamePathChange,
+    onChooseExecutable,
     onAddGame,
     onCancel
 }: GameFormProps) {
@@ -33,8 +33,9 @@ function GameForm({
                 <input
                     id="game-path"
                     value={gamePath}
-                    onChange={event => onGamePathChange(event.target.value)}
+                    readOnly
                 />
+                <button onClick={onChooseExecutable} disabled={busy}>Browse</button>
             </div>
             <div className="button-row">
                 <button className="button-primary" onClick={onAddGame} disabled={busy}>

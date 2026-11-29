@@ -198,11 +198,26 @@ function Library({ session, onUnauthorized, onLogout }: LibraryProps) {
         }
     }, [activeSection, loadSettings, reportError])
 
+    async function chooseExecutable() {
+        setError('')
+        setBusy(true)
+        try {
+            const executable = await window.electronAPI.chooseExecutable()
+            if (executable) {
+                setGamePath(executable)
+            }
+        } catch (error) {
+            reportError(error)
+        } finally {
+            setBusy(false)
+        }
+    }
+
     async function addManualGame() {
         setError('')
         setNotice('')
         if (!name.trim() || !gamePath.trim()) {
-            setError('Enter a game name and executable path.')
+            setError('Enter a game name and choose a local executable.')
             return
         }
 
@@ -332,19 +347,7 @@ function Library({ session, onUnauthorized, onLogout }: LibraryProps) {
                     return
                 }
 
-                try {
-                    await addGame(auth, game)
-                } catch (requestError) {
-                    const refreshedDuplicate =
-                        requestError instanceof ApiError &&
-                        requestError.status === 409 &&
-                        requestError.code === 'duplicate' &&
-                        getScannedGameStatus(game) === 'refresh'
-
-                    if (!refreshedDuplicate) {
-                        throw requestError
-                    }
-                }
+                await addGame(auth, game, true)
 
                 completed.push(getScannedGameKey(game))
             }
@@ -371,17 +374,33 @@ function Library({ session, onUnauthorized, onLogout }: LibraryProps) {
 
     async function launchGame(gameId: number) {
         setError('')
+        setNotice('Checking the local installation and preparing the launch...')
+        setBusy(true)
         try {
             const result = await playGame(auth, gameId)
-            if (result === 'invalid') {
-                setError('Game file was not found or cannot be launched on this computer.')
-            } else if (result === 'launcher-not-found') {
-                setError('Open the original platform launcher once and try again.')
-            } else if (result !== 'success') {
-                setError('Could not launch game.')
+            const errors = {
+                invalid: 'The executable path or platform launch link is invalid.',
+                'launcher-not-found': 'Original launcher not found. Install or repair the platform launcher.',
+                'not-installed': 'No matching local installation was found. Install the game or rescan the library.',
+                'files-missing': 'Game files not found. Verify the installation and rescan.',
+                'approval-required': 'Executable selection was cancelled.',
+                error: 'Could not send the launch request.'
+            }
+            if (result === 'requested') {
+                setNotice('Game launch request sent. Sign in to the original platform if prompted.')
+            } else if (result === 'launcher-opened') {
+                setNotice('Launcher start requested. Sign in if prompted and select Play there.')
+            } else if (result === 'process-started') {
+                setNotice('Game executable process started.')
+            } else {
+                setNotice('')
+                setError(errors[result])
             }
         } catch (requestError) {
+            setNotice('')
             reportError(requestError)
+        } finally {
+            setBusy(false)
         }
     }
 
@@ -440,12 +459,14 @@ function Library({ session, onUnauthorized, onLogout }: LibraryProps) {
             : 'new'
     }
 
+    const roleLabel = session.role === 'owner' ? 'Owner' : 'Member'
+
     return (
         <div className="app-shell">
             <header className="app-header">
                 <span className="brand">PlayPort</span>
                 <div className="user-actions">
-                    <span>{session.username}</span>
+                    <span>{session.username} | {roleLabel}</span>
                     <button onClick={onLogout}>Logout</button>
                 </div>
             </header>
@@ -472,12 +493,13 @@ function Library({ session, onUnauthorized, onLogout }: LibraryProps) {
                         <SettingsPanel
                             clientName={`Client ${session.clientId}`}
                             username={session.username}
+                            role={roleLabel}
                             gameCount={games.length}
                             maxGames={maxGames}
                             loading={settingsLoading}
                             saving={settingsSaving}
-                            onMaxGamesChange={setMaxGames}
-                            onSave={saveSettings}
+                            onMaxGamesChange={session.role === 'owner' ? setMaxGames : undefined}
+                            onSave={session.role === 'owner' ? saveSettings : undefined}
                         />
                     ) : (
                         <>
@@ -530,7 +552,7 @@ function Library({ session, onUnauthorized, onLogout }: LibraryProps) {
                                     gamePath={gamePath}
                                     busy={busy}
                                     onNameChange={setName}
-                                    onGamePathChange={setGamePath}
+                                    onChooseExecutable={chooseExecutable}
                                     onAddGame={addManualGame}
                                     onCancel={() => setShowAddGame(false)}
                                 />

@@ -15,7 +15,7 @@ test('Server starts from environment configuration and creates its database fold
     const databasePath = path.join(folder, 'nested', 'playport.db')
     let server
 
-    process.env.TOKEN_SECRET = 'playport-start-test-secret'
+    process.env.TOKEN_SECRET = 'playport-start-test-secret-over-32-characters'
     process.env.DB_PATH = databasePath
     process.env.PORT = '0'
     process.env.SEED_DEMO = 'false'
@@ -40,6 +40,37 @@ test('Server starts from environment configuration and creates its database fold
             })
         }
 
+        for (const [key, value] of Object.entries(previousEnvironment)) {
+            if (value === undefined) {
+                delete process.env[key]
+            } else {
+                process.env[key] = value
+            }
+        }
+
+        fs.rmSync(folder, { recursive: true, force: true })
+    }
+})
+
+test('Server rejects short JWT secrets before creating the database', () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'playport-secret-test-'))
+    const previousEnvironment = {
+        TOKEN_SECRET: process.env.TOKEN_SECRET,
+        DB_PATH: process.env.DB_PATH
+    }
+    const databasePath = path.join(folder, 'nested', 'playport.db')
+
+    process.env.TOKEN_SECRET = 'too-short'
+    process.env.DB_PATH = databasePath
+
+    try {
+        const { startServer } = require('../server.cjs')
+        assert.throws(
+            () => startServer(),
+            /TOKEN_SECRET must contain at least 32 characters/
+        )
+        assert.equal(fs.existsSync(databasePath), false)
+    } finally {
         for (const [key, value] of Object.entries(previousEnvironment)) {
             if (value === undefined) {
                 delete process.env[key]
