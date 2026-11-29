@@ -1,4 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { Game, ScanMode, ScannedGame } from './types/game'
+import {
+    getExistingGame,
+    getScannedGameKey,
+    needsMetadataRefresh
+} from './gameUtils'
+import GameForm from './components/GameForm'
+import ScanControls from './components/ScanControls'
+import ScanResults from './components/ScanResults'
+import GameList from './components/GameList'
 import './App.css'
 
 function App() {
@@ -7,24 +17,53 @@ function App() {
     const [name, setName] = useState('')
     const [gamePath, setGamePath] = useState('')
     const [search, setSearch] = useState('')
-
     const [scannedGames, setScannedGames] = useState<ScannedGame[]>([])
     const [selectedGames, setSelectedGames] = useState<string[]>([])
     const [showScan, setShowScan] = useState(false)
     const [busy, setBusy] = useState(false)
+    const [cancellingScan, setCancellingScan] = useState(false)
+    const [scanStatus, setScanStatus] = useState('')
+    const [scanMode, setScanMode] = useState<ScanMode | null>(null)
+    const activeScanId = useRef<string | null>(null)
+    const scanCancelled = useRef(false)
+    const scanSequence = useRef(0)
 
-    function loadGames() {
-        window.electronAPI.getGames(clientId).then(data => {
-            setGames(data)
-        })
-    }
+    const loadGames = useCallback(() => {
+        return window.electronAPI.getGames(clientId)
+    }, [clientId])
+
+    const refreshGames = useCallback(async () => {
+        try {
+            setGames(await loadGames())
+        } catch (error) {
+            console.error('Could not load games:', error)
+        }
+    }, [loadGames])
 
     useEffect(() => {
-        loadGames()
+        let isCurrent = true
+
+        void loadGames()
+            .then(data => {
+                if (isCurrent) {
+                    setGames(data)
+                }
+            })
+            .catch(error => {
+                console.error('Could not load games:', error)
+            })
+
+        return () => {
+            isCurrent = false
+        }
+    }, [loadGames])
+
+    function changeClient(nextClientId: number) {
+        setClientId(nextClientId)
         setScannedGames([])
         setSelectedGames([])
         setShowScan(false)
-    }, [clientId])
+    }
 
     async function addGame() {
         if (name === '' || gamePath === '') {
@@ -32,97 +71,175 @@ function App() {
             return
         }
 
-        const result = await window.electronAPI.addGame(
-            name, gamePath, clientId
-        )
+        try {
+            const result = await window.electronAPI.addGame(
+                name,
+                gamePath,
+                clientId,
+                {
+                    platform: 'Manual',
+                    appId: null,
+                    launchTarget: gamePath,
+                    launchType: 'executable'
+                }
+            )
 
-        if (result === 'success') {
-            setName('')
-            setGamePath('')
-            loadGames()
-        } else if (result === 'duplicate') {
-            alert('Game already exists')
-        } else {
-            alert('Invalid .exe file')
+            if (result === 'success') {
+                setName('')
+                setGamePath('')
+                await refreshGames()
+            } else if (result === 'duplicate') {
+                alert('Game already exists')
+            } else if (result === 'limit') {
+                alert('Game limit reached')
+            } else {
+                alert('Invalid .exe file')
+            }
+        } catch (error) {
+            console.error('Could not add game:', error)
+            alert('Could not add game')
         }
     }
 
-    async function scanGames() {
+    async function scanGames(mode: ScanMode) {
+        if (busy || activeScanId.current) {
+            return
+        }
+
+        const scanId = `renderer-${++scanSequence.current}`
+        activeScanId.current = scanId
+        scanCancelled.current = false
+        setCancellingScan(false)
         setBusy(true)
+        setScanMode(mode)
+        setScanStatus(
+            mode === 'full'
+                ? 'Full Scan is searching available drives...'
+                : 'Quick Scan is checking installed platforms...'
+        )
 
         try {
-            const found = await window.electronAPI.scanGames()
-
-            const existingNames = games.map(game =>
-                game.name.toLowerCase()
-            )
-
-            const available = found.filter(game =>
-                !existingNames.includes(game.name.toLowerCase())
-            )
+            const found = await window.electronAPI.scanGames(mode, scanId)
+            const available = found.filter(game => {
+                const existing = getExistingGame(games, game)
+                return !existing || needsMetadataRefresh(existing, game)
+            })
 
             setScannedGames(available)
             setSelectedGames([])
             setShowScan(true)
-        } catch {
-            alert('Could not scan games')
+            setScanStatus(
+                `${mode === 'full' ? 'Full' : 'Quick'} Scan complete. ` +
+                `Found ${available.length} new candidates.`
+            )
+        } catch (error) {
+            if (scanCancelled.current) {
+                setScanStatus('Full Scan cancelled.')
+            } else {
+                console.error('Game scan failed:', error)
+                setScanStatus(
+                    'Could not scan games. Check the scan logs and try again.'
+                )
+            }
         } finally {
+            activeScanId.current = null
             setBusy(false)
+            setScanMode(null)
+            setCancellingScan(false)
         }
     }
 
-    function toggleGame(gamePath: string) {
-        if (selectedGames.includes(gamePath)) {
-            setSelectedGames(
-                selectedGames.filter(p => p !== gamePath)
-            )
-        } else {
-            setSelectedGames([...selectedGames, gamePath])
+    async function cancelFullScan() {
+        const scanId = activeScanId.current
+
+        if (!scanId || scanMode !== 'full') {
+            return
         }
+
+        scanCancelled.current = true
+        setCancellingScan(true)
+        setScanStatus('Cancelling Full Scan...')
+
+        try {
+            await window.electronAPI.cancelScanGames(scanId)
+        } catch (error) {
+            console.error('Could not cancel game scan:', error)
+            setScanStatus('Could not cancel Full Scan.')
+        }
+    }
+
+    function toggleGame(game: ScannedGame) {
+        const gameKey = getScannedGameKey(game)
+
+        setSelectedGames(current =>
+            current.includes(gameKey)
+                ? current.filter(key => key !== gameKey)
+                : [...current, gameKey]
+        )
     }
 
     async function addSelectedGames() {
         setBusy(true)
-        let added = 0
+        let processed = 0
 
         try {
             for (const game of scannedGames) {
-                if (selectedGames.includes(game.gamePath)) {
-                    const result = await window.electronAPI.addGame(
-                        game.name,
-                        game.gamePath,
-                        clientId
-                    )
+                if (!selectedGames.includes(getScannedGameKey(game))) {
+                    continue
+                }
 
-                    if (result === 'success') {
-                        added++
+                const result = await window.electronAPI.addGame(
+                    game.name,
+                    game.gamePath,
+                    clientId,
+                    {
+                        platform: game.platform,
+                        appId: game.appId,
+                        launchTarget: game.launchTarget,
+                        launchType: game.launchType
                     }
+                )
+
+                if (result === 'success' || result === 'duplicate') {
+                    processed++
+                } else if (result === 'limit') {
+                    alert('Game limit reached')
+                    break
                 }
             }
 
-            alert('Added games: ' + added)
+            alert('Added or refreshed games: ' + processed)
             setShowScan(false)
             setScannedGames([])
             setSelectedGames([])
-            loadGames()
-        } catch {
+            await refreshGames()
+        } catch (error) {
+            console.error('Could not import scanned games:', error)
             alert('Could not add some games')
-            loadGames()
+            await refreshGames()
         } finally {
             setBusy(false)
         }
     }
 
     async function playGame(gameId: number) {
-        const result = await window.electronAPI.playGame(
-            gameId, clientId
-        )
+        try {
+            const result = await window.electronAPI.playGame(gameId, clientId)
 
-        if (result === 'invalid') {
-            alert('Game file not found')
-        } else if (result === 'notfound') {
-            alert('Game not found')
-        } else if (result === 'error') {
+            if (result === 'invalid') {
+                alert('Game file not found')
+            } else if (result === 'notfound') {
+                alert('Game not found')
+            } else if (result === 'launcher-not-found') {
+                alert(
+                    'The original game launcher shortcut was not found. ' +
+                    'Open the platform launcher once and try again.'
+                )
+            } else if (result === 'error') {
+                alert('Could not launch game')
+            }
+        } catch (error) {
+            console.error('Could not launch game:', error)
             alert('Could not launch game')
         }
     }
@@ -134,20 +251,31 @@ function App() {
             return
         }
 
-        const deleted = await window.electronAPI.deleteGame(
-            gameId, clientId
-        )
+        try {
+            const deleted = await window.electronAPI.deleteGame(
+                gameId,
+                clientId
+            )
 
-        if (deleted) {
-            loadGames()
-        } else {
-            alert('Game not found')
+            if (deleted) {
+                await refreshGames()
+            } else {
+                alert('Game not found')
+            }
+        } catch (error) {
+            console.error('Could not delete game:', error)
+            alert('Could not delete game')
         }
     }
 
-    const filteredGames = games.filter(game =>
-        game.name.toLowerCase().includes(search.toLowerCase())
-    )
+    function getScannedGameStatus(
+        game: ScannedGame
+    ): 'new' | 'refresh' {
+        const existing = getExistingGame(games, game)
+        return existing && needsMetadataRefresh(existing, game)
+            ? 'refresh'
+            : 'new'
+    }
 
     return (
         <div>
@@ -157,7 +285,7 @@ function App() {
             <select
                 value={clientId}
                 disabled={busy}
-                onChange={e => setClientId(Number(e.target.value))}
+                onChange={event => changeClient(Number(event.target.value))}
             >
                 <option value={1}>Client 1</option>
                 <option value={2}>Client 2</option>
@@ -165,98 +293,45 @@ function App() {
 
             <hr />
 
-            <h2>Game Library</h2>
-
-            <input
-                placeholder="Game name"
-                value={name}
-                onChange={e => setName(e.target.value)}
+            <GameForm
+                name={name}
+                gamePath={gamePath}
+                busy={busy}
+                onNameChange={setName}
+                onGamePathChange={setGamePath}
+                onAddGame={addGame}
+                onScan={scanGames}
             />
 
-            <input
-                placeholder="Game .exe path"
-                value={gamePath}
-                onChange={e => setGamePath(e.target.value)}
+            <ScanControls
+                status={scanStatus}
+                mode={scanMode}
+                busy={busy}
+                cancelling={cancellingScan}
+                onCancel={cancelFullScan}
             />
-
-            <button onClick={addGame} disabled={busy}>
-                Add Game
-            </button>
-
-            <button onClick={scanGames} disabled={busy}>
-                Scan Games
-            </button>
 
             {showScan && (
-                <div>
-                    <hr />
-                    <h3>Scanned Games</h3>
-
-                    <p>Select games to add to Client {clientId}:</p>
-
-                    {scannedGames.length === 0 && (
-                        <p>No new games found.</p>
-                    )}
-
-                    {scannedGames.map(game => (
-                        <label
-                            className="scan-game"
-                            key={game.gamePath}
-                        >
-                            <input
-                                type="checkbox"
-                                checked={selectedGames.includes(game.gamePath)}
-                                onChange={() => toggleGame(game.gamePath)}
-                                disabled={busy}
-                            />
-
-                            <span>{game.name}</span>
-                        </label>
-                    ))}
-
-                    <br />
-
-                    <button
-                        onClick={addSelectedGames}
-                        disabled={busy || selectedGames.length === 0}
-                    >
-                        Add Selected Games ({selectedGames.length})
-                    </button>
-
-                    <button
-                        disabled={busy}
-                        onClick={() => setShowScan(false)}
-                    >
-                        Cancel
-                    </button>
-                </div>
+                <ScanResults
+                    clientId={clientId}
+                    games={scannedGames}
+                    selectedGameKeys={selectedGames}
+                    busy={busy}
+                    getGameKey={getScannedGameKey}
+                    getStatus={getScannedGameStatus}
+                    onToggle={toggleGame}
+                    onAddSelected={addSelectedGames}
+                    onClose={() => setShowScan(false)}
+                />
             )}
 
-            <hr />
-
-            <input
-                placeholder="Search games..."
-                value={search}
-                onChange={e => setSearch(e.target.value)}
+            <GameList
+                games={games}
+                search={search}
+                onSearchChange={setSearch}
+                onPlay={playGame}
+                onDelete={deleteGame}
             />
-
-            <h3>Games ({filteredGames.length})</h3>
-
-            <ul>
-                {filteredGames.map(game => (
-                    <li key={game.id}>
-                        {game.name}
-                        {' '}
-                        <button onClick={() => playGame(game.id)}>
-                            Play
-                        </button>
-                        {' '}
-                        <button onClick={() => deleteGame(game.id)}>
-                            Delete
-                        </button>
-                    </li>
-                ))}
-            </ul>
         </div>
     )
 }

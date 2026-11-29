@@ -7,8 +7,9 @@
     "dev": "vite",
     "prestart": "npm run build",
     "start": "electron electron/main.cjs",
+    "server": "node server/server.cjs",
     "build": "tsc -b && vite build",
-    "test": "node --test electron/tests/database.test.cjs",
+    "test": "node --test electron/tests/*.test.cjs server/tests/*.test.cjs",
     "lint": "oxlint",
     "preview": "vite preview"
   },
