@@ -3,8 +3,27 @@ const path = require('path')
 const fs = require('fs')
 const { app } = require('electron')
 
-function createDatabase(filePath) {
+function createDatabase(filePath, validatePath) {
     const db = new Database(filePath)
+
+    db.prepare(`
+        CREATE TABLE IF NOT EXISTS clients (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            maxGames INTEGER NOT NULL DEFAULT 1000
+        )
+    `).run()
+
+    db.prepare(`
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT NOT NULL UNIQUE,
+            password TEXT NOT NULL,
+            role TEXT NOT NULL,
+            clientId INTEGER NOT NULL,
+            FOREIGN KEY(clientId) REFERENCES clients(id)
+        )
+    `).run()
 
     db.prepare(`
         CREATE TABLE IF NOT EXISTS games (
@@ -15,21 +34,60 @@ function createDatabase(filePath) {
         )
     `).run()
 
+    db.prepare('CREATE INDEX IF NOT EXISTS games_client ON games(clientId)').run()
+
+    function seedClient(id, name) {
+        db.prepare('INSERT OR IGNORE INTO clients (id, name) VALUES (?, ?)').run(id, name)
+    }
+
+    function getClient(id) {
+        return db.prepare('SELECT id, name, maxGames FROM clients WHERE id = ?').get(id) || null
+    }
+
+    function updateLimit(clientId, maxGames) {
+        db.prepare('UPDATE clients SET maxGames = ? WHERE id = ?').run(maxGames, clientId)
+        return getClient(clientId)
+    }
+
+    function seedUser(username, password, role, clientId) {
+        db.prepare(
+            'INSERT OR IGNORE INTO users (username, password, role, clientId) VALUES (?, ?, ?, ?)'
+        ).run(username, password, role, clientId)
+    }
+
+    function getUser(username) {
+        return db.prepare(
+            'SELECT id, username, password, role, clientId FROM users WHERE username = ?'
+        ).get(username) || null
+    }
+
+    function getUserById(id) {
+        return db.prepare(
+            'SELECT id, username, role, clientId FROM users WHERE id = ?'
+        ).get(id) || null
+    }
+
     function getGames(clientId) {
         return db.prepare(
             'SELECT * FROM games WHERE clientId = ?'
         ).all(clientId)
     }
 
+    function getGame(gameId, clientId) {
+        return db.prepare(
+            'SELECT * FROM games WHERE id = ? AND clientId = ?'
+        ).get(gameId, clientId) || null
+    }
+
     function addGame(name, gamePath, clientId) {
         name = name.trim()
         gamePath = gamePath.trim()
 
-        if (name === '' || !gamePath.toLowerCase().endsWith('.exe')) {
-            return 'invalid'
-        }
+        const validPath = validatePath
+            ? validatePath(gamePath)
+            : gamePath.toLowerCase().endsWith('.exe') && fs.existsSync(gamePath)
 
-        if (!fs.existsSync(gamePath)) {
+        if (name === '' || !validPath) {
             return 'invalid'
         }
 
@@ -43,6 +101,11 @@ function createDatabase(filePath) {
             if (game.gamePath.toLowerCase() === gamePath.toLowerCase()) {
                 return 'duplicate'
             }
+        }
+
+        const client = getClient(clientId)
+        if (client && games.length >= client.maxGames) {
+            return 'limit'
         }
 
         db.prepare(
@@ -64,7 +127,19 @@ function createDatabase(filePath) {
         db.close()
     }
 
-    return { getGames, addGame, deleteGame, close }
+    return {
+        seedClient,
+        getClient,
+        updateLimit,
+        seedUser,
+        getUser,
+        getUserById,
+        getGames,
+        getGame,
+        addGame,
+        deleteGame,
+        close
+    }
 }
 
 let database
