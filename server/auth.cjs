@@ -13,8 +13,7 @@ function createToken(user) {
     return jwt.sign(
         {
             userId: user.id,
-            clientId: user.clientId,
-            role: user.role
+            clientId: user.clientId
         },
         process.env.TOKEN_SECRET,
         {

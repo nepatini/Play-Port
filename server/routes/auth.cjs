@@ -31,7 +31,6 @@ function createAuthRouter(db) {
         res.json({
             token,
             username: user.username,
-            role: user.role,
             clientId: user.clientId
         })
     })

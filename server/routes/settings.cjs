@@ -1,6 +1,5 @@
 const express = require('express')
 const { authenticate } = require('../middleware/authenticate.cjs')
-const { requireAdmin } = require('../middleware/requireAdmin.cjs')
 
 function createSettingsRouter(db) {
     const router = express.Router()
@@ -17,7 +16,7 @@ function createSettingsRouter(db) {
         res.json({ maxGames: client.maxGames })
     })
 
-    router.put('/', authenticate, requireAdmin, (req, res) => {
+    router.put('/', authenticate, (req, res) => {
         const { maxGames } = req.body || {}
 
         if (!Number.isInteger(maxGames) || maxGames < 1) {

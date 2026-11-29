@@ -1,27 +1,38 @@
 const { hashPassword } = require('./auth.cjs')
 
 function seedDatabase(db, environment = process.env) {
-    const passwords = {
-        admin1: environment.ADMIN1_PASSWORD,
-        user1: environment.MEMBER1_PASSWORD,
-        admin2: environment.ADMIN2_PASSWORD
-    }
-    const missingPassword = Object.entries(passwords).find(([, password]) =>
-        typeof password !== 'string' || password.length === 0
-    )
+    const users = [
+        { username: 'user1', passwordKey: 'USER1_PASSWORD', clientId: 1 },
+        { username: 'user2', passwordKey: 'USER2_PASSWORD', clientId: 2 },
+        { username: 'user3', passwordKey: 'USER3_PASSWORD', clientId: 3 }
+    ]
+    const missingPasswords = users
+        .filter(({ passwordKey }) =>
+            typeof environment[passwordKey] !== 'string' ||
+            environment[passwordKey].length === 0
+        )
+        .map(({ passwordKey }) => passwordKey)
 
-    if (missingPassword) {
+    if (missingPasswords.length > 0) {
         throw new Error(
-            `Missing password environment variable for ${missingPassword[0]}`
+            `Missing required password environment variables: ${missingPasswords.join(', ')}`
         )
     }
 
-    db.seedClient(1, 'Client 1')
-    db.seedClient(2, 'Client 2')
+    for (const user of users) {
+        db.seedClient(user.clientId, `Client ${user.clientId}`)
+    }
 
-    db.seedUser('admin1', hashPassword(passwords.admin1), 'admin', 1)
-    db.seedUser('user1', hashPassword(passwords.user1), 'member', 1)
-    db.seedUser('admin2', hashPassword(passwords.admin2), 'admin', 2)
+    db.deleteUser('admin1')
+    db.deleteUser('admin2')
+
+    for (const user of users) {
+        db.seedUser(
+            user.username,
+            hashPassword(environment[user.passwordKey]),
+            user.clientId
+        )
+    }
 }
 
 module.exports = { seedDatabase }

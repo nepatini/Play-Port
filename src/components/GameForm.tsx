@@ -1,5 +1,3 @@
-import type { ScanMode } from '../types/game'
-
 interface GameFormProps {
     name: string
     gamePath: string
@@ -7,7 +5,7 @@ interface GameFormProps {
     onNameChange: (name: string) => void
     onGamePathChange: (gamePath: string) => void
     onAddGame: () => void
-    onScan: (mode: ScanMode) => void
+    onCancel: () => void
 }
 
 function GameForm({
@@ -17,36 +15,36 @@ function GameForm({
     onNameChange,
     onGamePathChange,
     onAddGame,
-    onScan
+    onCancel
 }: GameFormProps) {
     return (
-        <>
-            <h2>Game Library</h2>
-
-            <input
-                placeholder="Game name"
-                value={name}
-                onChange={event => onNameChange(event.target.value)}
-            />
-
-            <input
-                placeholder="Game .exe path"
-                value={gamePath}
-                onChange={event => onGamePathChange(event.target.value)}
-            />
-
-            <button onClick={onAddGame} disabled={busy}>
-                Add Game
-            </button>
-
-            <button onClick={() => onScan('quick')} disabled={busy}>
-                Quick Scan
-            </button>
-
-            <button onClick={() => onScan('full')} disabled={busy}>
-                Full Scan
-            </button>
-        </>
+        <section className="panel add-game-form">
+            <h2>Add a game</h2>
+            <div className="form-field">
+                <label htmlFor="game-name">Game name</label>
+                <input
+                    id="game-name"
+                    value={name}
+                    onChange={event => onNameChange(event.target.value)}
+                />
+            </div>
+            <div className="form-field">
+                <label htmlFor="game-path">Executable path</label>
+                <input
+                    id="game-path"
+                    value={gamePath}
+                    onChange={event => onGamePathChange(event.target.value)}
+                />
+            </div>
+            <div className="button-row">
+                <button className="button-primary" onClick={onAddGame} disabled={busy}>
+                    Add Game
+                </button>
+                <button onClick={onCancel} disabled={busy}>
+                    Cancel
+                </button>
+            </div>
+        </section>
     )
 }
 

@@ -30,16 +30,23 @@ function createDatabase(filePath, optionsOrValidator = {}) {
         return getClient(clientId)
     }
 
-    function seedUser(username, password, role, clientId) {
+    function seedUser(username, password, clientId) {
         db.prepare(`
-            INSERT OR IGNORE INTO users (username, password, role, clientId)
-            VALUES (?, ?, ?, ?)
-        `).run(username, password, role, clientId)
+            INSERT INTO users (username, password, clientId)
+            VALUES (?, ?, ?)
+            ON CONFLICT(username) DO UPDATE SET
+                password = excluded.password,
+                clientId = excluded.clientId
+        `).run(username, password, clientId)
+    }
+
+    function deleteUser(username) {
+        db.prepare('DELETE FROM users WHERE username = ?').run(username)
     }
 
     function getUser(username) {
         return db.prepare(`
-            SELECT id, username, password, role, clientId
+            SELECT id, username, password, clientId
             FROM users
             WHERE username = ?
         `).get(username) || null
@@ -47,7 +54,7 @@ function createDatabase(filePath, optionsOrValidator = {}) {
 
     function getUserById(id) {
         return db.prepare(`
-            SELECT id, username, role, clientId
+            SELECT id, username, clientId
             FROM users
             WHERE id = ?
         `).get(id) || null
@@ -62,6 +69,7 @@ function createDatabase(filePath, optionsOrValidator = {}) {
         getClient,
         updateLimit,
         seedUser,
+        deleteUser,
         getUser,
         getUserById,
         ...createGameStore(db, options, getClient),

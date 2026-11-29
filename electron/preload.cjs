@@ -1,14 +1,8 @@
 const { contextBridge, ipcRenderer } = require('electron')
 
 contextBridge.exposeInMainWorld('electronAPI', {
-    getGames: (clientId) =>
-        ipcRenderer.invoke('getGames', clientId),
-
-    addGame: (name, gamePath, clientId, metadata) =>
-        ipcRenderer.invoke('addGame', name, gamePath, clientId, metadata),
-
-    deleteGame: (gameId, clientId) =>
-        ipcRenderer.invoke('deleteGame', gameId, clientId),
+    requestApi: (operation, options) =>
+        ipcRenderer.invoke('requestApi', operation, options),
 
     scanGames: (mode, scanId) =>
         ipcRenderer.invoke('scanGames', mode, scanId),
@@ -16,6 +10,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     cancelScanGames: (scanId) =>
         ipcRenderer.invoke('cancelScanGames', scanId),
 
-    playGame: (gameId, clientId) =>
-        ipcRenderer.invoke('playGame', gameId, clientId)
+    playGame: (gameId, token) =>
+        ipcRenderer.invoke('playGame', gameId, token)
 })

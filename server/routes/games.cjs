@@ -1,6 +1,5 @@
 const express = require('express')
 const { authenticate } = require('../middleware/authenticate.cjs')
-const { requireAdmin } = require('../middleware/requireAdmin.cjs')
 
 function createGamesRouter(db) {
     const router = express.Router()
@@ -50,6 +49,7 @@ function createGamesRouter(db) {
 
         if (result === 'duplicate') {
             return res.status(409).json({
+                code: 'duplicate',
                 message: 'Game already exists'
             })
         }
@@ -65,7 +65,7 @@ function createGamesRouter(db) {
         })
     })
 
-    router.delete('/:id', authenticate, requireAdmin, (req, res) => {
+    router.delete('/:id', authenticate, (req, res) => {
         const gameId = Number(req.params.id)
 
         if (!Number.isInteger(gameId) || gameId <= 0) {

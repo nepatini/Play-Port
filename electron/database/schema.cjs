@@ -31,7 +31,6 @@ function initializeSchema(db) {
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             username TEXT NOT NULL UNIQUE,
             password TEXT NOT NULL,
-            role TEXT NOT NULL,
             clientId INTEGER NOT NULL,
             FOREIGN KEY(clientId) REFERENCES clients(id)
         );
@@ -47,6 +46,13 @@ function initializeSchema(db) {
             launchType TEXT
         );
     `)
+
+    const userColumns = new Set(
+        db.pragma('table_info(users)').map(column => column.name)
+    )
+    if (userColumns.has('role')) {
+        db.exec('ALTER TABLE users DROP COLUMN role')
+    }
 
     ensureColumns(db, 'clients', {
         maxGames: 'INTEGER NOT NULL DEFAULT 1000'

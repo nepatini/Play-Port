@@ -1,21 +1,10 @@
-import type { Game, GameMetadata, ScanMode, ScannedGame } from './types/game'
+import type { ApiOperation, ApiOptions, ApiResponse } from './api'
+import type { ScanMode, ScannedGame } from './types/game'
 
 declare global {
     interface Window {
         electronAPI: {
-            getGames: (clientId: number) => Promise<Game[]>
-
-            addGame: (
-                name: string,
-                gamePath: string,
-                clientId: number,
-                metadata?: GameMetadata
-            ) => Promise<'success' | 'duplicate' | 'invalid' | 'limit'>
-
-            deleteGame: (
-                gameId: number,
-                clientId: number
-            ) => Promise<boolean>
+            requestApi: (operation: ApiOperation, options: ApiOptions) => Promise<ApiResponse>
 
             scanGames: (
                 mode?: ScanMode,
@@ -24,16 +13,7 @@ declare global {
 
             cancelScanGames: (scanId: string) => Promise<boolean>
 
-            playGame: (
-                gameId: number,
-                clientId: number
-            ) => Promise<
-                'success' |
-                'invalid' |
-                'notfound' |
-                'launcher-not-found' |
-                'error'
-            >
+            playGame: (gameId: number, token: string) => Promise<ApiResponse>
         }
     }
 }
