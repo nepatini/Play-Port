@@ -8,10 +8,10 @@ services:
       DB_PATH: /app/data/playport.db
       TOKEN_SECRET: ${TOKEN_SECRET:?Set TOKEN_SECRET in .env}
       SEED_DEMO: ${SEED_DEMO:-false}
-      ADMIN1_PASSWORD: ${ADMIN1_PASSWORD:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       USER1_PASSWORD: ${USER1_PASSWORD:-}
-      ADMIN2_PASSWORD: ${ADMIN2_PASSWORD:-}
       USER2_PASSWORD: ${USER2_PASSWORD:-}
+      USER3_PASSWORD: ${USER3_PASSWORD:-}
     volumes:
       - playport_data:/app/data
 volumes:

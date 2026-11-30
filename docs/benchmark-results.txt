@@ -1,11 +1,41 @@
+PlayPort Performance Benchmark
+Run date: 2026-11-30
+Run time: 11:02:42Z API; 11:02:50Z Electron/React
+OS: Windows 11 Pro 10.0.26300, 64-bit
+CPU: Intel(R) Core(TM) i3-10100 CPU @ 3.60GHz
+RAM: 15.87 GiB available to Node.js
+Node.js: v24.14.0
+Electron: 45.2.3
+Environment: local loopback HTTP API, temporary SQLite, synthetic records,
+             production Electron renderer; no installed-game scan
 
-> playport@0.0.0 benchmark
-> node server/benchmark.cjs
+API measurements (milliseconds)
+Boundary: authenticated GET /api/games send to complete response-body read and
+          JSON parse; login, server startup, and fixture setup excluded.
+Warm-up: 5 requests per size. Measured requests: 20 per size.
+Game count | Min  | Mean | Median | Max   | P95
+-----------|------|------|--------|-------|------
+100        | 2.93 | 3.49 | 3.26   | 5.48 | 4.71
+300        | 3.54 | 4.25 | 4.23   | 5.08 | 4.93
+500        | 4.33 | 4.80 | 4.68   | 6.80 | 5.84
 
-(node:866) ExperimentalWarning: SQLite is an experimental feature and might change at any time
-(Use `node --trace-warnings ...` to show where the warning was created)
-Node v22.16.0; linux x64; AMD EPYC 9V74 80-Core Processor
-Local HTTP GET + JSON parse; 1 warm-up, 10 measured requests per size; target max < 1000 ms.
-100 games: mean 2.85 ms; max 6.84 ms; PASS
-300 games: mean 1.57 ms; max 2.26 ms; PASS
-500 games: mean 1.27 ms; max 1.76 ms; PASS
+SQLite EXPLAIN QUERY PLAN:
+SEARCH games USING INDEX games_client (clientId=?)
+
+Electron/React UI measurements (milliseconds)
+Boundary: performance.now immediately before Library.loadGames() through
+          Electron IPC + REST response + React GameList DOM rows; exact row
+          count verified after the commit and two animation frames.
+Excluded: login, app startup, build, game scan, fixture setup, and harness
+          polling. Filter was All Games and search was empty.
+Warm-up: 5 loads per size. Measured UI loads: 10 per size.
+First library load (100 games, separately recorded after login): 66.10 ms
+Game count | Min   | Mean  | Median | Max   | P95   | <1000 ms
+-----------|-------|-------|--------|-------|-------|---------
+100        | 13.20 | 14.19 | 14.15  | 15.90 | 15.90 | PASS
+300        | 26.00 | 28.49 | 27.80  | 31.70 | 31.70 | PASS
+500        | 41.00 | 49.55 | 46.60  | 60.80 | 60.80 | PASS
+
+Phase I criterion: 500-game library completely rendered in less than 1000 ms.
+Result: PASS; the maximum of 10 measured UI loads was 60.80 ms.
+This result describes this test machine and synthetic dataset only.

@@ -5,10 +5,12 @@ const routes = Object.freeze({
     addGame: ['POST', '/api/games'],
     deleteGame: ['DELETE', '/api/games'],
     getSettings: ['GET', '/api/settings'],
-    updateSettings: ['PUT', '/api/settings']
+    updateSettings: ['PUT', '/api/settings'],
+    getAdminClients: ['GET', '/api/admin/clients'],
+    updateClientSettings: ['PUT', '/api/admin/clients']
 })
 
-async function requestApi(operation, { token, body, gameId } = {}) {
+async function requestApi(operation, { token, body, gameId, clientId } = {}) {
     if (!Object.hasOwn(routes, operation)) {
         return { status: 400, data: { message: 'Unknown API operation' } }
     }
@@ -20,6 +22,12 @@ async function requestApi(operation, { token, body, gameId } = {}) {
             return { status: 400, data: { message: 'Invalid game ID' } }
         }
         pathname += '/' + gameId
+    }
+    if (operation === 'updateClientSettings') {
+        if (!Number.isSafeInteger(clientId) || clientId <= 0) {
+            return { status: 400, data: { message: 'Invalid client ID' } }
+        }
+        pathname += '/' + clientId + '/settings'
     }
     if (operation !== 'login' && (typeof token !== 'string' || !token)) {
         return { status: 401, data: { message: 'Sign in to continue' } }

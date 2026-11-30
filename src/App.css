@@ -303,7 +303,11 @@ tbody tr:last-child td {
 }
 
 .settings-panel {
-    max-width: 640px;
+    max-width: 900px;
+}
+
+.settings-panel table input {
+    width: 120px;
 }
 
 .settings-details {

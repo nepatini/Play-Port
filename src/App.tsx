@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Game, ScanMode, ScannedGame } from './types/game'
 import {
     getExistingGame,
@@ -10,11 +10,12 @@ import {
     ApiError,
     deleteGame,
     getGames,
+    getAdminClients,
     getSettings,
     playGame,
-    updateSettings
+    updateClientSettings
 } from './api'
-import type { Session } from './api'
+import type { AdminClient, ClientSettings, Session } from './api'
 import GameForm from './components/GameForm'
 import GameList from './components/GameList'
 import LoginForm from './components/LoginForm'
@@ -90,6 +91,8 @@ interface LibraryProps {
 }
 
 function Library({ session, onUnauthorized, onLogout }: LibraryProps) {
+    const benchmarkMode =
+        new URLSearchParams(window.location.search).get('benchmark') === '1'
     const [games, setGames] = useState<Game[]>([])
     const [error, setError] = useState('')
     const [notice, setNotice] = useState('')
@@ -106,12 +109,14 @@ function Library({ session, onUnauthorized, onLogout }: LibraryProps) {
     const [cancellingScan, setCancellingScan] = useState(false)
     const [scanStatus, setScanStatus] = useState('')
     const [scanMode, setScanMode] = useState<ScanMode | null>(null)
-    const [maxGames, setMaxGames] = useState<number | null>(null)
+    const [settings, setSettings] = useState<ClientSettings | null>(null)
+    const [adminClients, setAdminClients] = useState<AdminClient[]>([])
     const [settingsLoading, setSettingsLoading] = useState(false)
-    const [settingsSaving, setSettingsSaving] = useState(false)
     const activeScanId = useRef<string | null>(null)
     const scanCancelled = useRef(false)
     const activeSession = useRef(false)
+    const benchmarkLoadStartedAt = useRef<number | null>(null)
+    const benchmarkLoadedCount = useRef<number | null>(null)
     const auth = { token: session.token, onUnauthorized }
 
     const reportError = useCallback((requestError: unknown) => {
@@ -132,6 +137,10 @@ function Library({ session, onUnauthorized, onLogout }: LibraryProps) {
         return getSettings({ token: session.token, onUnauthorized })
     }, [session.token, onUnauthorized])
 
+    const loadAdminClients = useCallback(() => {
+        return getAdminClients({ token: session.token, onUnauthorized })
+    }, [session.token, onUnauthorized])
+
     const refreshGames = useCallback(async () => {
         try {
             setGames(await loadGames())
@@ -143,9 +152,17 @@ function Library({ session, onUnauthorized, onLogout }: LibraryProps) {
     useEffect(() => {
         let current = true
 
+        if (benchmarkMode) {
+            benchmarkLoadStartedAt.current = performance.now()
+            benchmarkLoadedCount.current = null
+        }
+
         void loadGames()
             .then(result => {
                 if (current) {
+                    if (benchmarkMode) {
+                        benchmarkLoadedCount.current = result.length
+                    }
                     setGames(result)
                 }
             })
@@ -158,7 +175,40 @@ function Library({ session, onUnauthorized, onLogout }: LibraryProps) {
         return () => {
             current = false
         }
-    }, [loadGames, reportError])
+    }, [benchmarkMode, loadGames, reportError])
+
+    useLayoutEffect(() => {
+        const startedAt = benchmarkLoadStartedAt.current
+        const expectedRows = benchmarkLoadedCount.current
+        if (!benchmarkMode || startedAt === null || expectedRows === null) {
+            return
+        }
+
+        let frame = requestAnimationFrame(() => {
+            frame = requestAnimationFrame(() => {
+                const renderedRows = document.querySelectorAll(
+                    '.game-list tbody tr[data-game-id]'
+                ).length
+                window.dispatchEvent(new CustomEvent(
+                    'playport:library-load-complete',
+                    {
+                        detail: {
+                            startedAt,
+                            finishedAt: performance.now(),
+                            receivedCount: expectedRows,
+                            renderedRows,
+                            filter: activeSection,
+                            search
+                        }
+                    }
+                ))
+                benchmarkLoadStartedAt.current = null
+                benchmarkLoadedCount.current = null
+            })
+        })
+
+        return () => cancelAnimationFrame(frame)
+    }, [activeSection, benchmarkMode, games, search])
 
     useEffect(() => {
         activeSession.current = true
@@ -180,12 +230,19 @@ function Library({ session, onUnauthorized, onLogout }: LibraryProps) {
 
         let current = true
 
-        void loadSettings()
-            .then(settings => {
+        const request = session.role === 'admin'
+            ? loadAdminClients().then(clients => {
                 if (current) {
-                    setMaxGames(settings.maxGames)
+                    setAdminClients(clients)
                 }
             })
+            : loadSettings().then(clientSettings => {
+                if (current) {
+                    setSettings(clientSettings)
+                }
+            })
+
+        void request
             .catch(reportError)
             .finally(() => {
                 if (current) {
@@ -196,7 +253,7 @@ function Library({ session, onUnauthorized, onLogout }: LibraryProps) {
         return () => {
             current = false
         }
-    }, [activeSection, loadSettings, reportError])
+    }, [activeSection, loadAdminClients, loadSettings, reportError, session.role])
 
     async function chooseExecutable() {
         setError('')
@@ -421,23 +478,28 @@ function Library({ session, onUnauthorized, onLogout }: LibraryProps) {
         }
     }
 
-    async function saveSettings() {
-        if (maxGames === null || !Number.isInteger(maxGames) || maxGames < 1) {
-            return
-        }
-
+    async function saveClientSettings(clientId: number, maxGames: number) {
         setError('')
         setNotice('')
-        setSettingsSaving(true)
         try {
-            const settings = await updateSettings(auth, { maxGames })
-            setMaxGames(settings.maxGames)
+            const updatedClient = await updateClientSettings(
+                auth,
+                clientId,
+                { maxGames }
+            )
+            setAdminClients(current => current.map(client =>
+                client.id === clientId ? updatedClient : client
+            ))
             setNotice('Settings saved.')
         } catch (requestError) {
             reportError(requestError)
-        } finally {
-            setSettingsSaving(false)
         }
+    }
+
+    function changeClientLimit(clientId: number, maxGames: number) {
+        setAdminClients(current => current.map(client =>
+            client.id === clientId ? { ...client, maxGames } : client
+        ))
     }
 
     function selectSection(section: NavigationItem) {
@@ -459,7 +521,7 @@ function Library({ session, onUnauthorized, onLogout }: LibraryProps) {
             : 'new'
     }
 
-    const roleLabel = session.role === 'owner' ? 'Owner' : 'Member'
+    const roleLabel = session.role === 'admin' ? 'Admin' : 'Member'
 
     return (
         <div className="app-shell">
@@ -491,15 +553,12 @@ function Library({ session, onUnauthorized, onLogout }: LibraryProps) {
 
                     {activeSection === 'Settings' ? (
                         <SettingsPanel
-                            clientName={`Client ${session.clientId}`}
-                            username={session.username}
-                            role={roleLabel}
-                            gameCount={games.length}
-                            maxGames={maxGames}
+                            role={session.role}
+                            settings={settings}
+                            clients={adminClients}
                             loading={settingsLoading}
-                            saving={settingsSaving}
-                            onMaxGamesChange={session.role === 'owner' ? setMaxGames : undefined}
-                            onSave={session.role === 'owner' ? saveSettings : undefined}
+                            onMaxGamesChange={changeClientLimit}
+                            onSaveClient={saveClientSettings}
                         />
                     ) : (
                         <>

@@ -9,13 +9,13 @@ const { checkPassword } = require('../auth.cjs')
 const { seedDatabase } = require('../seed.cjs')
 
 const passwords = {
-    ADMIN1_PASSWORD: 'admin-one-test',
-    USER1_PASSWORD: 'user-one-test',
-    ADMIN2_PASSWORD: 'admin-two-test',
-    USER2_PASSWORD: 'user-two-test'
+    ADMIN_PASSWORD: 'admin-test-password',
+    USER1_PASSWORD: 'user-one-test-password',
+    USER2_PASSWORD: 'user-two-test-password',
+    USER3_PASSWORD: 'user-three-test-password'
 }
 
-test('Demo account seeding creates role-correct accounts and keeps existing passwords', () => {
+test('Demo seeding creates one admin and three members without replacing passwords', () => {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'playport-seed-test-'))
     const db = createDatabase(path.join(folder, 'test.db'))
 
@@ -33,10 +33,10 @@ test('Demo account seeding creates role-correct accounts and keeps existing pass
         seedDatabase(db, passwords)
 
         const accountDetails = [
-            ['admin1', 'owner', 1, 'ADMIN1_PASSWORD'],
+            ['admin', 'admin', 1, 'ADMIN_PASSWORD'],
             ['user1', 'member', 1, 'USER1_PASSWORD'],
-            ['admin2', 'owner', 2, 'ADMIN2_PASSWORD'],
-            ['user2', 'member', 2, 'USER2_PASSWORD']
+            ['user2', 'member', 2, 'USER2_PASSWORD'],
+            ['user3', 'member', 3, 'USER3_PASSWORD']
         ]
         const originalHashes = new Map()
 
@@ -50,15 +50,16 @@ test('Demo account seeding creates role-correct accounts and keeps existing pass
             originalHashes.set(username, user.password)
         }
 
-        db.updateUserRole('admin1', 1, 'member')
-        seedDatabase(db, {
-            ADMIN1_PASSWORD: 'replacement-password',
-            USER1_PASSWORD: 'replacement-password',
-            ADMIN2_PASSWORD: 'replacement-password',
-            USER2_PASSWORD: 'replacement-password'
-        })
+        assert.equal(
+            db.getClients().map(client => client.name).join(', '),
+            'Client 1, Client 2, Client 3'
+        )
 
-        assert.equal(db.getUser('admin1').role, 'owner')
+        db.setAdmin('user1', 1)
+        seedDatabase(db, passwords)
+        assert.equal(db.getUser('user1').role, 'member')
+        assert.equal(db.getUser('admin').role, 'admin')
+
         for (const [username, hash] of originalHashes) {
             assert.equal(db.getUser(username).password, hash)
         }
@@ -68,7 +69,7 @@ test('Demo account seeding creates role-correct accounts and keeps existing pass
     }
 })
 
-test('Role migration preserves data and assigns the owner role to known owner accounts', () => {
+test('Owner role migration preserves all tenant data and constrains roles to admin/member', () => {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'playport-role-migration-'))
     const databasePath = path.join(folder, 'test.db')
     const legacyDb = new SQLite(databasePath)
@@ -83,17 +84,27 @@ test('Role migration preserves data and assigns the owner role to known owner ac
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             username TEXT NOT NULL UNIQUE,
             password TEXT NOT NULL,
+            role TEXT NOT NULL DEFAULT 'member'
+                CHECK (role IN ('owner', 'member')),
             clientId INTEGER NOT NULL,
             FOREIGN KEY(clientId) REFERENCES clients(id)
         );
-        INSERT INTO clients (id, name) VALUES (1, 'Client 1'), (2, 'Client 2');
-        INSERT INTO users (username, password, clientId)
+        CREATE TABLE games (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            gamePath TEXT NOT NULL,
+            clientId INTEGER NOT NULL
+        );
+        INSERT INTO clients (id, name, maxGames)
+        VALUES (1, 'Client 1', 17), (2, 'Client 2', 23);
+        INSERT INTO users (username, password, role, clientId)
         VALUES
-            ('admin1', 'admin-hash', 1),
-            ('user1', 'member-hash', 1),
-            ('admin2', 'second-admin-hash', 2),
-            ('user2', 'second-member-hash', 2),
-            ('existing-user', 'existing-hash', 1);
+            ('old-owner-1', 'owner-hash-1', 'owner', 1),
+            ('member-1', 'member-hash-1', 'member', 1),
+            ('old-owner-2', 'owner-hash-2', 'owner', 2);
+        INSERT INTO games (name, gamePath, clientId)
+        VALUES ('Game One', 'D:\\Games\\one.exe', 1),
+               ('Game Two', 'D:\\Games\\two.exe', 2);
     `)
     legacyDb.close()
 
@@ -101,27 +112,30 @@ test('Role migration preserves data and assigns the owner role to known owner ac
     const migratedDb = new SQLite(databasePath)
 
     try {
-        const users = [
-            ['admin1', 'owner', 'admin-hash', 1],
-            ['user1', 'member', 'member-hash', 1],
-            ['admin2', 'owner', 'second-admin-hash', 2],
-            ['user2', 'member', 'second-member-hash', 2],
-            ['existing-user', 'member', 'existing-hash', 1]
-        ]
+        assert.equal(db.getUser('old-owner-1').role, 'member')
+        assert.equal(db.getUser('old-owner-1').clientId, 1)
+        assert.equal(db.getUser('old-owner-1').password, 'owner-hash-1')
+        assert.equal(db.getUser('member-1').role, 'member')
+        assert.equal(db.getUser('old-owner-2').role, 'member')
+        assert.equal(db.getUser('old-owner-2').clientId, 2)
 
-        for (const [username, role, password, clientId] of users) {
-            assert.deepEqual(db.getUser(username), {
-                id: db.getUser(username).id,
-                username,
-                password,
-                role,
-                clientId
-            })
-        }
+        assert.deepEqual(db.getClients(), [
+            { id: 1, name: 'Client 1', maxGames: 17, currentGames: 1 },
+            { id: 2, name: 'Client 2', maxGames: 23, currentGames: 1 }
+        ])
+        assert.equal(db.getGames(1)[0].name, 'Game One')
+        assert.equal(db.getGames(2)[0].name, 'Game Two')
 
-        const columns = migratedDb.pragma('table_info(users)')
-            .map(column => column.name)
-        assert.equal(columns.includes('role'), true)
+        const roleCheck = migratedDb.prepare(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'"
+        ).get().sql
+        assert.match(roleCheck, /'admin'/)
+        assert.match(roleCheck, /'member'/)
+        assert.doesNotMatch(roleCheck, /'owner'/)
+        assert.throws(
+            () => db.updateUserRole('old-owner-1', 1, 'owner'),
+            /CHECK constraint failed/
+        )
     } finally {
         migratedDb.close()
         db.close()
@@ -129,8 +143,8 @@ test('Role migration preserves data and assigns the owner role to known owner ac
     }
 })
 
-test('Old admin/member role constraints migrate to owner/member without losing accounts', () => {
-    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'playport-old-role-migration-'))
+test('Existing admin/member schemas retain only one admin role', () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'playport-admin-migration-'))
     const databasePath = path.join(folder, 'test.db')
     const legacyDb = new SQLite(databasePath)
 
@@ -151,42 +165,42 @@ test('Old admin/member role constraints migrate to owner/member without losing a
         );
         INSERT INTO clients (id, name) VALUES (1, 'Client 1');
         INSERT INTO users (username, password, role, clientId)
-        VALUES
-            ('owner-account', 'owner-hash', 'admin', 1),
-            ('member-account', 'member-hash', 'member', 1);
+        VALUES ('admin', 'admin-hash', 'admin', 1),
+               ('another-admin', 'other-hash', 'admin', 1);
     `)
     legacyDb.close()
 
     const db = createDatabase(databasePath)
+    const migratedDb = new SQLite(databasePath)
 
     try {
-        assert.equal(db.getUser('owner-account').role, 'owner')
-        assert.equal(db.getUser('owner-account').password, 'owner-hash')
-        assert.equal(db.getUser('member-account').role, 'member')
-        assert.equal(db.getUser('member-account').password, 'member-hash')
-        assert.throws(
-            () => db.updateUserRole('owner-account', 1, 'admin'),
-            /CHECK constraint failed/
-        )
+        assert.equal(db.getUser('admin').role, 'admin')
+        assert.equal(db.getUser('another-admin').role, 'member')
+        assert.throws(() => {
+            migratedDb.prepare(
+                'UPDATE users SET role = ? WHERE username = ?'
+            ).run('admin', 'another-admin')
+        }, /UNIQUE constraint failed/)
     } finally {
+        migratedDb.close()
         db.close()
         fs.rmSync(folder, { recursive: true, force: true })
     }
 })
 
-test('Demo seeding rejects accounts already assigned to a different client', () => {
+test('Demo seeding rejects accounts already assigned to another client', () => {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'playport-seed-conflict-'))
     const db = createDatabase(path.join(folder, 'test.db'))
 
     try {
         db.seedClient(9, 'Other Client')
-        db.seedUser('admin1', 'existing-hash', 'owner', 9)
+        db.seedUser('admin', 'existing-hash', 'member', 9)
 
         assert.throws(
             () => seedDatabase(db, passwords),
-            /Demo account belongs to another client: admin1/
+            /Demo account belongs to another client: admin/
         )
-        assert.equal(db.getUser('admin1').password, 'existing-hash')
+        assert.equal(db.getUser('admin').password, 'existing-hash')
     } finally {
         db.close()
         fs.rmSync(folder, { recursive: true, force: true })

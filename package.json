@@ -11,6 +11,9 @@
     "build": "tsc -b && vite build",
     "test": "node --test electron/tests/*.test.cjs server/tests/*.test.cjs",
     "lint": "oxlint",
+    "benchmark:api": "node scripts/benchmark-api.cjs",
+    "benchmark:ui": "npm run build && node scripts/benchmark-ui.cjs",
+    "benchmark": "npm run benchmark:api && npm run benchmark:ui",
     "preview": "vite preview"
   },
   "dependencies": {

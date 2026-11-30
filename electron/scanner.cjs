@@ -71,12 +71,7 @@ async function getConfiguredLibraries(signal) {
     return libraries.flat()
 }
 
-async function scanGames(mode = 'quick', options = {}) {
-    if (mode !== 'quick' && mode !== 'full') {
-        throw new Error(`Unknown scan mode "${mode}"`)
-    }
-
-    const signal = options.signal
+async function scanQuickSources(signal) {
     const quickScanners = [
         ...platformScanners,
         { name: 'Windows Registry', module: registryScanner }
@@ -90,18 +85,39 @@ async function scanGames(mode = 'quick', options = {}) {
         throw createAbortError()
     }
 
+    return quickResults
+}
+
+async function scanGames(mode = 'quick', options = {}) {
+    if (mode !== 'quick' && mode !== 'full') {
+        throw new Error(`Unknown scan mode "${mode}"`)
+    }
+
+    const signal = options.signal
+    const quickResults = await scanQuickSources(signal)
+
     if (mode === 'quick') {
-        const verifiedLibraries = options.verifiedLibraries || []
-        return mergeGames(quickResults, ...await scanPlatformLibraries(verifiedLibraries, signal))
+        return quickResults
     }
 
     const configuredLibraries = await getConfiguredLibraries(signal)
     const detectedLibraries = await scanSafely(
         { name: 'Folder scanner', module: folderScanner },
-        [{ signal, configuredLibraries }]
+        [{ signal, configuredLibraries, drives: options.drives }]
     )
     options.onLibraries?.(detectedLibraries)
-    return mergeGames(quickResults, ...await scanPlatformLibraries(detectedLibraries, signal))
+    return mergeGames(
+        quickResults,
+        ...await scanPlatformLibraries(detectedLibraries, signal)
+    )
+}
+
+async function scanGamesForLaunch(verifiedLibraries, signal) {
+    const quickResults = await scanQuickSources(signal)
+    return mergeGames(
+        quickResults,
+        ...await scanPlatformLibraries(verifiedLibraries, signal)
+    )
 }
 
 function scanPlatformLibraries(libraries, signal) {
@@ -123,6 +139,7 @@ function scanPlatformLibraries(libraries, signal) {
 
 module.exports = {
     scanGames,
+    scanGamesForLaunch,
     scanSteam: steamScanner.scan,
     scanEpic: epicScanner.scan,
     scanRiot: riotScanner.scan,

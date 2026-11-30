@@ -22,6 +22,30 @@ function createDatabase(filePath, optionsOrValidator = {}) {
         ).get(id) || null
     }
 
+    function getClients() {
+        return db.prepare(`
+            SELECT clients.id, clients.name, clients.maxGames,
+                COUNT(games.id) AS currentGames
+            FROM clients
+            LEFT JOIN games ON games.clientId = clients.id
+            GROUP BY clients.id
+            ORDER BY clients.id
+        `).all()
+    }
+
+    function getClientSettings(id) {
+        const client = db.prepare(`
+            SELECT clients.id, clients.name, clients.maxGames,
+                COUNT(games.id) AS currentGames
+            FROM clients
+            LEFT JOIN games ON games.clientId = clients.id
+            WHERE clients.id = ?
+            GROUP BY clients.id
+        `).get(id)
+
+        return client || null
+    }
+
     function updateLimit(clientId, maxGames) {
         db.prepare(
             'UPDATE clients SET maxGames = ? WHERE id = ?'
@@ -41,6 +65,17 @@ function createDatabase(filePath, optionsOrValidator = {}) {
     function updateUserRole(username, clientId, role) {
         db.prepare('UPDATE users SET role = ? WHERE username = ? AND clientId = ?')
             .run(role, username, clientId)
+    }
+
+    function setAdmin(username, clientId) {
+        db.transaction(() => {
+            db.prepare("UPDATE users SET role = 'member' WHERE role = 'admin'")
+                .run()
+            db.prepare(`
+                UPDATE users SET role = 'admin'
+                WHERE username = ? AND clientId = ?
+            `).run(username, clientId)
+        }).immediate()
     }
 
     function getUser(username) {
@@ -66,9 +101,12 @@ function createDatabase(filePath, optionsOrValidator = {}) {
     return {
         seedClient,
         getClient,
+        getClients,
+        getClientSettings,
         updateLimit,
         seedUser,
         updateUserRole,
+        setAdmin,
         getUser,
         getUserById,
         ...createGameStore(db, options, getClient),

@@ -1,10 +1,10 @@
 const { hashPassword } = require('./auth.cjs')
 
 const demoUsers = [
-    { username: 'admin1', clientId: 1, role: 'owner', passwordKey: 'ADMIN1_PASSWORD' },
+    { username: 'admin', clientId: 1, role: 'admin', passwordKey: 'ADMIN_PASSWORD' },
     { username: 'user1', clientId: 1, role: 'member', passwordKey: 'USER1_PASSWORD' },
-    { username: 'admin2', clientId: 2, role: 'owner', passwordKey: 'ADMIN2_PASSWORD' },
-    { username: 'user2', clientId: 2, role: 'member', passwordKey: 'USER2_PASSWORD' }
+    { username: 'user2', clientId: 2, role: 'member', passwordKey: 'USER2_PASSWORD' },
+    { username: 'user3', clientId: 3, role: 'member', passwordKey: 'USER3_PASSWORD' }
 ]
 
 function seedDatabase(db, environment = process.env) {
@@ -25,13 +25,17 @@ function seedDatabase(db, environment = process.env) {
 
     db.seedClient(1, 'Client 1')
     db.seedClient(2, 'Client 2')
+    db.seedClient(3, 'Client 3')
+
     for (const { username, clientId, role, passwordKey, existing } of accounts) {
         if (!existing) {
-            db.seedUser(username, hashPassword(environment[passwordKey]), role, clientId)
-        } else if (existing.role !== role) {
-            db.updateUserRole(username, clientId, role)
+            db.seedUser(username, hashPassword(environment[passwordKey]), 'member', clientId)
+        } else if (role === 'member' && existing.role !== 'member') {
+            db.updateUserRole(username, clientId, 'member')
         }
     }
+
+    db.setAdmin('admin', 1)
 }
 
 module.exports = { seedDatabase }

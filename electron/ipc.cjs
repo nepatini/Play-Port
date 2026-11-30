@@ -54,7 +54,9 @@ function registerIpcHandlers(webContents) {
 
         return scanner.scanGames(mode, {
             signal: controller.signal,
-            onLibraries: libraries => { verifiedLibraries = libraries }
+            onLibraries: libraries => {
+                verifiedLibraries = libraries
+            }
         }).finally(() => {
             activeScans.delete(requestId)
         })
@@ -82,7 +84,7 @@ function registerIpcHandlers(webContents) {
         }
 
         const options = {
-            findLocalGames: () => scanner.scanGames('quick', { verifiedLibraries }),
+            findLocalGames: () => scanner.scanGamesForLaunch(verifiedLibraries),
             isApproved: approvals.isApproved
         }
         let status = await launcher.launchGame(game, options)

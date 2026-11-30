@@ -18,7 +18,7 @@ function createAuthenticate(db) {
             ? db.getUserById(claims.userId)
             : null
         if (!user || user.clientId !== claims.clientId ||
-            user.role !== claims.role || !['owner', 'member'].includes(user.role)) {
+            user.role !== claims.role || !['admin', 'member'].includes(user.role)) {
             return res.status(401).json({ message: 'Invalid or expired session' })
         }
 

@@ -1,13 +1,13 @@
 const express = require('express')
 const { createAuthenticate } = require('../middleware/authenticate.cjs')
-const { requireOwner } = require('../middleware/requireOwner.cjs')
+const { requireAdmin } = require('../middleware/requireAdmin.cjs')
 
 function createSettingsRouter(db) {
     const router = express.Router()
     router.use(createAuthenticate(db))
 
     router.get('/', (req, res) => {
-        const client = db.getClient(req.user.clientId)
+        const client = db.getClientSettings(req.user.clientId)
 
         if (!client) {
             return res.status(404).json({
@@ -15,10 +15,16 @@ function createSettingsRouter(db) {
             })
         }
 
-        res.json({ maxGames: client.maxGames })
+        res.json({
+            username: req.user.username,
+            clientId: client.id,
+            clientName: client.name,
+            currentGames: client.currentGames,
+            maxGames: client.maxGames
+        })
     })
 
-    router.put('/', requireOwner, (req, res) => {
+    router.put('/', requireAdmin, (req, res) => {
         const { maxGames } = req.body || {}
 
         if (!Number.isInteger(maxGames) || maxGames < 1) {

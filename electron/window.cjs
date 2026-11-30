@@ -19,6 +19,11 @@ function createWindow() {
 
     if (process.argv.includes('--dev')) {
         void window.loadURL('http://localhost:5173')
+    } else if (process.env.PLAYPORT_BENCHMARK === 'true') {
+        void window.loadFile(
+            path.join(__dirname, '..', 'dist', 'index.html'),
+            { query: { benchmark: '1' } }
+        )
     } else {
         void window.loadFile(path.join(__dirname, '..', 'dist', 'index.html'))
     }

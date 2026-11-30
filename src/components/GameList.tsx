@@ -39,7 +39,7 @@ function GameList({
                     </thead>
                     <tbody>
                         {filteredGames.map(game => (
-                            <tr key={game.id}>
+                            <tr key={game.id} data-game-id={game.id}>
                                 <td>{game.name}</td>
                                 <td>{game.platform || 'Other'}</td>
                                 <td className="table-actions">

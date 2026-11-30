@@ -37,7 +37,7 @@ function migrateSchema(db) {
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             username TEXT NOT NULL UNIQUE,
             password TEXT NOT NULL,
-            role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('owner', 'member')),
+            role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('admin', 'member')),
             clientId INTEGER NOT NULL,
             FOREIGN KEY(clientId) REFERENCES clients(id)
         );
@@ -70,48 +70,60 @@ function migrateUserRoles(db) {
 
     if (!userColumns.has('role')) {
         ensureColumns(db, 'users', {
-            role: "TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('owner', 'member'))"
+            role: "TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('admin', 'member'))"
         })
-        db.exec(`
-            UPDATE users SET role = 'owner'
-            WHERE (username = 'admin1' AND clientId = 1)
-               OR (username = 'admin2' AND clientId = 2)
-        `)
-        return
     }
 
     const tableSql = db.prepare(
         "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'"
     ).get()?.sql?.toLowerCase() || ''
 
-    if (!tableSql.includes("'owner'") || !tableSql.includes("'member'")) {
+    if (!tableSql.includes("'admin'") || !tableSql.includes("'member'") ||
+        tableSql.includes("'owner'")) {
         db.exec(`
             CREATE TABLE users_new (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 username TEXT NOT NULL UNIQUE,
                 password TEXT NOT NULL,
                 role TEXT NOT NULL DEFAULT 'member'
-                    CHECK (role IN ('owner', 'member')),
+                    CHECK (role IN ('admin', 'member')),
                 clientId INTEGER NOT NULL,
                 FOREIGN KEY(clientId) REFERENCES clients(id)
             );
+        `)
 
+        const admin = db.prepare(`
+            SELECT id FROM users
+            WHERE lower(role) = 'admin'
+            ORDER BY CASE WHEN username = 'admin' THEN 0 ELSE 1 END, id
+            LIMIT 1
+        `).get()
+
+        db.prepare(`
             INSERT INTO users_new (id, username, password, role, clientId)
             SELECT id, username, password,
-                CASE lower(role)
-                    WHEN 'admin' THEN 'owner'
-                    WHEN 'owner' THEN 'owner'
-                    ELSE 'member'
-                END,
+                CASE WHEN id = ? THEN 'admin' ELSE 'member' END,
                 clientId
-            FROM users;
+            FROM users
+        `).run(admin?.id ?? null)
 
-            DROP TABLE users;
-            ALTER TABLE users_new RENAME TO users;
-        `)
+        db.exec('DROP TABLE users; ALTER TABLE users_new RENAME TO users;')
     }
 
-    db.exec("UPDATE users SET role = 'owner' WHERE lower(role) = 'admin'")
+    const admins = db.prepare(`
+        SELECT id FROM users
+        WHERE role = 'admin'
+        ORDER BY CASE WHEN username = 'admin' THEN 0 ELSE 1 END, id
+    `).all()
+
+    if (admins.length > 1) {
+        const demote = db.prepare("UPDATE users SET role = 'member' WHERE id = ?")
+        for (const admin of admins.slice(1)) {
+            demote.run(admin.id)
+        }
+    }
+
+    db.exec("CREATE UNIQUE INDEX IF NOT EXISTS users_single_admin ON users(role) WHERE role = 'admin'")
 }
 
 module.exports = { initializeSchema }

@@ -2,11 +2,13 @@ import type { Game, GameMetadata } from '../types/game'
 
 export type ApiOperation =
     | 'login' | 'getGames' | 'addGame' | 'deleteGame'
-    | 'getSettings' | 'updateSettings'
+    | 'getSettings' | 'updateSettings' | 'getAdminClients'
+    | 'updateClientSettings'
 
 export interface ApiOptions {
     token?: string
     gameId?: number
+    clientId?: number
     body?: object
 }
 
@@ -18,7 +20,7 @@ export interface ApiResponse {
 export interface Session {
     token: string
     username: string
-    role: 'owner' | 'member'
+    role: 'admin' | 'member'
     clientId: number
 }
 
@@ -27,7 +29,22 @@ interface Auth {
     onUnauthorized: () => void
 }
 
-interface Settings {
+export interface ClientSettings {
+    username: string
+    clientId: number
+    clientName: string
+    currentGames: number
+    maxGames: number
+}
+
+export interface AdminClient {
+    id: number
+    name: string
+    currentGames: number
+    maxGames: number
+}
+
+interface GameLimit {
     maxGames: number
 }
 
@@ -80,7 +97,7 @@ async function request<T>(operation: ApiOperation, options?: ApiOptions, auth?: 
 export async function login(username: string, password: string) {
     const session = await request<Session>('login', { body: { username, password } })
     if (typeof session.token !== 'string' || !session.token || typeof session.username !== 'string' ||
-        !Number.isSafeInteger(session.clientId) || !['owner', 'member'].includes(session.role)) {
+        !Number.isSafeInteger(session.clientId) || !['admin', 'member'].includes(session.role)) {
         throw new Error('Unexpected login response.')
     }
     return session
@@ -103,11 +120,19 @@ export function deleteGame(auth: Auth, gameId: number) {
 }
 
 export function getSettings(auth: Auth) {
-    return request<Settings>('getSettings', undefined, auth)
+    return request<ClientSettings>('getSettings', undefined, auth)
 }
 
-export function updateSettings(auth: Auth, settings: Settings) {
-    return request<Settings>('updateSettings', { body: settings }, auth)
+export function updateSettings(auth: Auth, settings: GameLimit) {
+    return request<GameLimit>('updateSettings', { body: settings }, auth)
+}
+
+export function getAdminClients(auth: Auth) {
+    return request<AdminClient[]>('getAdminClients', undefined, auth)
+}
+
+export function updateClientSettings(auth: Auth, clientId: number, settings: GameLimit) {
+    return request<AdminClient>('updateClientSettings', { clientId, body: settings }, auth)
 }
 
 export async function playGame(auth: Auth, gameId: number) {

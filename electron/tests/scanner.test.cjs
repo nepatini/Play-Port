@@ -1,5 +1,8 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
+const fs = require('fs')
+const os = require('os')
+const path = require('path')
 const steamScanner = require('../scanners/steam.cjs')
 const epicScanner = require('../scanners/epic.cjs')
 const riotScanner = require('../scanners/riot.cjs')
@@ -174,4 +177,83 @@ test('Quick scans known sources and Full Scan forwards detected libraries withou
 
 test('Unknown scan modes are rejected', async () => {
     await assert.rejects(scanGames('deep'), /Unknown scan mode/)
+})
+
+test('Quick Scan skips custom disk libraries that Full Scan discovers and dispatches', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'playport-scan-modes-'))
+    const steamApps = path.join(root, 'Custom Storage', 'Games', 'steamapps')
+    fs.mkdirSync(steamApps, { recursive: true })
+    fs.writeFileSync(
+        path.join(steamApps, 'appmanifest_234.acf'),
+        '"appid" "234"'
+    )
+
+    const modules = [
+        steamScanner,
+        epicScanner,
+        riotScanner,
+        ubisoftScanner,
+        eaScanner,
+        battleNetScanner,
+        gogScanner,
+        rockstarScanner,
+        minecraftScanner,
+        registryScanner
+    ]
+    const originalScans = modules.map(module => module.scan)
+    const originalLibraryFolderLookups = modules.map(module =>
+        module.getLibraryFolders
+    )
+    const game = {
+        name: 'Custom Steam Game',
+        gamePath: path.join(steamApps, 'common', 'Game', 'Game.exe'),
+        platform: 'Steam',
+        appId: '234'
+    }
+    let forwardedFolders = []
+    let discoveredLibraries = []
+
+    try {
+        for (const module of modules) {
+            module.scan = async () => []
+            if (module.getLibraryFolders) {
+                module.getLibraryFolders = async () => []
+            }
+        }
+
+        steamScanner.scan = async options => {
+            forwardedFolders = options.libraryFolders || []
+            return forwardedFolders.includes(steamApps) ? [game] : []
+        }
+
+        assert.deepEqual(await scanGames('quick', { drives: [root] }), [])
+        assert.deepEqual(
+            await scanGames('quick', {
+                verifiedLibraries: [{ platform: 'Steam', path: steamApps }]
+            }),
+            []
+        )
+        assert.deepEqual(forwardedFolders, [])
+
+        const fullScan = await scanGames('full', {
+            drives: [root],
+            onLibraries: libraries => {
+                discoveredLibraries = libraries
+            }
+        })
+
+        assert.deepEqual(fullScan, [game])
+        assert.ok(discoveredLibraries.some(library =>
+            library.platform === 'Steam' && library.path === steamApps
+        ))
+        assert.deepEqual(forwardedFolders, [steamApps])
+    } finally {
+        modules.forEach((module, index) => {
+            module.scan = originalScans[index]
+            if (originalLibraryFolderLookups[index]) {
+                module.getLibraryFolders = originalLibraryFolderLookups[index]
+            }
+        })
+        fs.rmSync(root, { recursive: true, force: true })
+    }
 })
